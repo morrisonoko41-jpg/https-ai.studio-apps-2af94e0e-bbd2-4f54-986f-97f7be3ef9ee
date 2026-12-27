@@ -22,6 +22,8 @@ export function getAuthToken(): string | null {
   return memoryToken;
 }
 
+const API_BASE_URL = 'https://morrisons-mod-hub.onrender.com';
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (memoryToken) {
@@ -30,7 +32,6 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-const API_BASE_URL = 'https://morrisons-mod-hub.onrender.com';
 const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : null;
