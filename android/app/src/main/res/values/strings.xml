@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MORRISONS MOD STORE</string>
+    <string name="title_activity_main">MORRISONS MOD STORE</string>
+    <string name="package_name">com.morrisons.modstore</string>
+    <string name="custom_url_scheme">com.morrisons.modstore</string>
+</resources>

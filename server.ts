@@ -15,6 +15,9 @@ import {
 } from './server/auth.ts';
 import { computeSha256, isValidImageMagic, scanApkBuffer, SECURITY_DISCLAIMER } from './server/scanner.ts';
 import {
+  downloadStorageFile,
+  moveStorageFile,
+  uploadStorageFile,
   ensureDirectories,
   getOrCreatePasscodeAdminUser,
   getStore,
@@ -69,18 +72,31 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Public media ONLY (icons, screenshots, avatars) — NEVER private APKs
-app.use(
-  '/uploads/media',
-  express.static(PUBLIC_MEDIA_DIR, {
-    fallthrough: false,
-    dotfiles: 'deny',
-    setHeaders: (res) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=604800');
-    },
-  }),
-);
+// Serve images stored in private Supabase Storage
+app.get('/uploads/media/:filename', async (req, res) => {
+  try {
+    const filename = req.params.filename;
+
+    if (!/^[a-zA-Z0-9_-]+\\.(png|jpg|jpeg|webp)$/i.test(filename)) {
+      res.status(400).send('Invalid image filename.');
+      return;
+    }
+
+    const buffer = await downloadStorageFile(`media/${filename}`);
+    const ext = filename.split('.').pop()?.toLowerCase();
+
+    const contentType = ext === 'png' ? 'image/png'
+      : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.send(buffer);
+  } catch (error) {
+    console.error('Image retrieval failed:', error);
+    res.status(404).send('Image not found.');
+  }
+});
 
 // Multer in-memory upload for strict magic-byte validation & scanning before disk write
 const upload = multer({
@@ -133,7 +149,7 @@ function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction
   next();
 }
 
-function saveValidatedImage(file: Express.Multer.File, prefix: string): string {
+async function saveValidatedImage(file: Express.Multer.File, prefix: string): Promise<string> {
   if (file.size > 5 * 1024 * 1024) {
     throw new Error('Image files must be 5 MB or smaller.');
   }
@@ -142,8 +158,10 @@ function saveValidatedImage(file: Express.Multer.File, prefix: string): string {
     throw new Error('Only valid PNG, JPEG, or WebP images are accepted.');
   }
   const filename = `${prefix}-${crypto.randomUUID()}${magic.ext}`;
-  const target = resolveConfined(PUBLIC_MEDIA_DIR, filename);
-  fs.writeFileSync(target, file.buffer);
+  const contentType = magic.ext === '.png' ? 'image/png'
+    : magic.ext === '.webp' ? 'image/webp' : 'image/jpeg';
+
+  await uploadStorageFile(`media/${filename}`, file.buffer, contentType);
   return `/uploads/media/${filename}`;
 }
 
@@ -478,13 +496,13 @@ app.patch('/api/profile', requireAuth, (req: AuthedRequest, res) => {
   res.json({ user: toPublicUser(user) });
 });
 
-app.post('/api/profile/avatar', requireAuth, upload.single('avatar'), (req: AuthedRequest, res) => {
+app.post('/api/profile/avatar', requireAuth, upload.single('avatar'), async (req: AuthedRequest, res) => {
   try {
     if (!req.file) {
       res.status(400).json({ error: 'Select an image file to upload.' });
       return;
     }
-    const avatarUrl = saveValidatedImage(req.file, 'avatar');
+    const avatarUrl = await saveValidatedImage(req.file, 'avatar');
     const store = getStore();
     const user = store.users.find((u) => u.id === req.user!.id);
     if (!user) {
@@ -562,7 +580,7 @@ app.post(
     { name: 'icon', maxCount: 1 },
     { name: 'screenshots', maxCount: 4 },
   ]),
-  (req: AuthedRequest, res) => {
+  async (req: AuthedRequest, res) => {
     try {
       const store = getStore();
       const files = req.files as Record<string, Express.Multer.File[]> | undefined;
@@ -624,17 +642,21 @@ app.post(
 
       const appId = `app-${crypto.randomUUID()}`;
       const apkFilename = `${appId}.apk`;
-      const privateTarget = resolveConfined(PRIVATE_APK_DIR, apkFilename);
-      fs.writeFileSync(privateTarget, apkFile.buffer);
+      const apkStoragePath = `private/apks/${apkFilename}`;
+      await uploadStorageFile(
+        apkStoragePath,
+        apkFile.buffer,
+        'application/vnd.android.package-archive',
+      );
 
       let iconUrl = '/icon.svg';
       if (iconFile) {
-        iconUrl = saveValidatedImage(iconFile, 'icon');
+        iconUrl = await saveValidatedImage(iconFile, 'icon');
       }
 
       const screenshotUrls: string[] = [];
       for (const shot of screenshotFiles.slice(0, 4)) {
-        screenshotUrls.push(saveValidatedImage(shot, 'shot'));
+        screenshotUrls.push(await saveValidatedImage(shot, 'shot'));
       }
 
       const cleanPkg =
@@ -673,7 +695,7 @@ app.post(
         scanReport,
         createdAt: nowIso,
         updatedAt: nowIso,
-        apkStoragePath: apkFilename,
+        apkStoragePath: apkStoragePath,
         apkStorageZone: 'private' as const,
       };
 
@@ -745,61 +767,66 @@ app.post('/api/apps/:id/reviews', requireAuth, (req: AuthedRequest, res) => {
   res.status(201).json({ app: toPublicApp(target), reviews });
 });
 
-app.get('/api/apps/:id/download', (req, res) => {
-  const store = getStore();
-  const target = store.apps.find((a) => a.id === req.params.id);
-  if (!target) {
-    res.status(404).json({ error: 'Application not found.' });
-    return;
-  }
-  if (target.status !== 'approved' || target.apkStorageZone !== 'public') {
-    res.status(403).json({ error: 'Only approved applications may be downloaded.' });
-    return;
-  }
-
-  let filePath: string;
+app.get('/api/apps/:id/download', async (req, res) => {
   try {
-    filePath = resolveConfined(PUBLIC_APK_DIR, target.apkStoragePath);
-  } catch {
-    res.status(400).json({ error: 'Invalid file reference.' });
-    return;
-  }
-  if (!fs.existsSync(filePath)) {
+    const store = getStore();
+    const target = store.apps.find((a) => a.id === req.params.id);
+
+    if (!target) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+
+    if (target.status !== 'approved' || target.apkStorageZone !== 'public') {
+      res.status(403).json({ error: 'Only approved applications may be downloaded.' });
+      return;
+    }
+
+    if (!target.apkStoragePath.startsWith('public/apks/')) {
+      res.status(400).json({ error: 'Invalid file reference.' });
+      return;
+    }
+
+    const fileBuf = await downloadStorageFile(target.apkStoragePath);
+    const actualHash = computeSha256(fileBuf);
+
+    if (actualHash !== target.sha256) {
+      res.status(500).json({ error: 'Integrity check failed. Download halted for safety.' });
+      return;
+    }
+
+    target.downloadsCount += 1;
+    const viewer = getBearerUser(req);
+
+    if (viewer) {
+      store.downloads.unshift({
+        id: `dl-${crypto.randomUUID()}`,
+        userId: viewer.id,
+        appId: target.id,
+        appName: target.name,
+        appIconUrl: target.iconUrl,
+        categoryName: target.categoryName,
+        versionDownloaded: target.version,
+        downloadedAt: new Date().toISOString(),
+      });
+    }
+
+    saveStore(store);
+
+    const safeDownloadName = sanitizeFilename(
+      `${target.name.replace(/\\s+/g, '-')}-v${target.version}.apk`
+    );
+
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Integrity-SHA256', actualHash);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(fileBuf);
+  } catch (error) {
+    console.error('APK download failed:', error);
     res.status(404).json({ error: 'APK file is unavailable.' });
-    return;
   }
-
-  // Re-verify SHA-256 integrity prior to serving
-  const fileBuf = fs.readFileSync(filePath);
-  const actualHash = computeSha256(fileBuf);
-  if (actualHash !== target.sha256) {
-    res.status(500).json({ error: 'Integrity check failed. Download halted for safety.' });
-    return;
-  }
-
-  target.downloadsCount += 1;
-  const viewer = getBearerUser(req);
-  if (viewer) {
-    store.downloads.unshift({
-      id: `dl-${crypto.randomUUID()}`,
-      userId: viewer.id,
-      appId: target.id,
-      appName: target.name,
-      appIconUrl: target.iconUrl,
-      categoryName: target.categoryName,
-      versionDownloaded: target.version,
-      downloadedAt: new Date().toISOString(),
-    });
-  }
-  saveStore(store);
-
-  const safeDownloadName = sanitizeFilename(`${target.name.replace(/\s+/g, '-')}-v${target.version}.apk`);
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Integrity-SHA256', actualHash);
-  res.setHeader('Cache-Control', 'no-store');
-  res.send(fileBuf);
 });
 
 app.post('/api/apps/:id/report', (req, res) => {
@@ -1077,122 +1104,174 @@ const output = data.candidates?.[0]?.content?.parts
   }
 });
 
-app.get('/api/admin/apps/:id/inspect-apk', requireSuperAdmin, (req, res) => {
-  const store = getStore();
-  const target = store.apps.find((a) => a.id === req.params.id);
-  if (!target) {
-    res.status(404).json({ error: 'Application not found.' });
-    return;
-  }
-  const baseDir = target.apkStorageZone === 'private' ? PRIVATE_APK_DIR : PUBLIC_APK_DIR;
-  const filePath = resolveConfined(baseDir, target.apkStoragePath);
-  if (!fs.existsSync(filePath)) {
+app.get('/api/admin/apps/:id/inspect-apk', requireSuperAdmin, async (req, res) => {
+  try {
+    const store = getStore();
+    const target = store.apps.find((a) => a.id === req.params.id);
+
+    if (!target) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+
+    if (!['private', 'public'].includes(target.apkStorageZone) ||
+        !target.apkStoragePath.startsWith(`${target.apkStorageZone}/apks/`)) {
+      res.status(400).json({ error: 'Invalid file reference.' });
+      return;
+    }
+
+    const fileBuf = await downloadStorageFile(target.apkStoragePath);
+    const safeName = sanitizeFilename(
+      `REVIEW-ONLY-${target.name}-v${target.version}.apk`
+    );
+
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(fileBuf);
+  } catch (error) {
+    console.error('APK inspection download failed:', error);
     res.status(404).json({ error: 'APK file not found.' });
-    return;
   }
-  const safeName = sanitizeFilename(`REVIEW-ONLY-${target.name}-v${target.version}.apk`);
-  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(filePath);
 });
 
-app.post('/api/admin/apps/:id/approve', requireSuperAdmin, (req, res) => {
-  const store = getStore();
-  const target = store.apps.find((a) => a.id === req.params.id);
-  if (!target) {
-    res.status(404).json({ error: 'Application not found.' });
-    return;
-  }
+app.post('/api/admin/apps/:id/approve', requireSuperAdmin, async (req, res) => {
+  try {
+    const store = getStore();
+    const target = store.apps.find((a) => a.id === req.params.id);
 
-  // Move APK from private quarantine to public approved directory
-  if (target.apkStorageZone === 'private') {
-    const src = resolveConfined(PRIVATE_APK_DIR, target.apkStoragePath);
-    const dst = resolveConfined(PUBLIC_APK_DIR, target.apkStoragePath);
-    if (fs.existsSync(src)) {
-      fs.renameSync(src, dst);
+    if (!target) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
     }
-    target.apkStorageZone = 'public';
+
+    if (target.apkStorageZone === 'private') {
+      const filename = target.apkStoragePath.split('/').pop();
+
+      if (!filename || target.apkStoragePath !== `private/apks/${filename}`) {
+        res.status(400).json({ error: 'Invalid APK storage path.' });
+        return;
+      }
+
+      const destinationPath = `public/apks/${filename}`;
+      await moveStorageFile(target.apkStoragePath, destinationPath);
+      target.apkStoragePath = destinationPath;
+      target.apkStorageZone = 'public';
+    }
+
+    target.status = 'approved';
+    target.rejectionReason = undefined;
+    target.approvedAt = new Date().toISOString();
+    target.updatedAt = new Date().toISOString();
+
+    addNotification(
+      target.uploaderId,
+      'approval',
+      'Application Approved',
+      `Your submission "${target.name} v${target.version}" was approved by MORRISON and is now live for free download.`,
+      target.id,
+    );
+
+    saveStore(store);
+    res.json({ app: toPublicApp(target) });
+  } catch (error) {
+    console.error('APK approval failed:', error);
+    res.status(500).json({ error: 'Could not approve application.' });
   }
-
-  target.status = 'approved';
-  target.rejectionReason = undefined;
-  target.approvedAt = new Date().toISOString();
-  target.updatedAt = new Date().toISOString();
-
-  addNotification(
-    target.uploaderId,
-    'approval',
-    'Application Approved',
-    `Your submission "${target.name} v${target.version}" was approved by MORRISON and is now live for free download.`,
-    target.id,
-  );
-  saveStore(store);
-  res.json({ app: toPublicApp(target) });
 });
 
-app.post('/api/admin/apps/:id/reject', requireSuperAdmin, (req, res) => {
-  const store = getStore();
-  const target = store.apps.find((a) => a.id === req.params.id);
-  if (!target) {
-    res.status(404).json({ error: 'Application not found.' });
-    return;
-  }
-  const reason = String(req.body?.reason || 'Did not meet store review or security requirements.').trim().slice(0, 400);
+app.post('/api/admin/apps/:id/reject', requireSuperAdmin, async (req, res) => {
+  try {
+    const store = getStore();
+    const target = store.apps.find((a) => a.id === req.params.id);
 
-  if (target.apkStorageZone === 'public') {
-    const src = resolveConfined(PUBLIC_APK_DIR, target.apkStoragePath);
-    const dst = resolveConfined(PRIVATE_APK_DIR, target.apkStoragePath);
-    if (fs.existsSync(src)) {
-      fs.renameSync(src, dst);
+    if (!target) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
     }
-    target.apkStorageZone = 'private';
+
+    const reason = String(
+      req.body?.reason || 'Did not meet store review or security requirements.'
+    ).trim().slice(0, 400);
+
+    if (target.apkStorageZone === 'public') {
+      const filename = target.apkStoragePath.split('/').pop();
+
+      if (!filename || target.apkStoragePath !== `public/apks/${filename}`) {
+        res.status(400).json({ error: 'Invalid APK storage path.' });
+        return;
+      }
+
+      const destinationPath = `private/apks/${filename}`;
+      await moveStorageFile(target.apkStoragePath, destinationPath);
+      target.apkStoragePath = destinationPath;
+      target.apkStorageZone = 'private';
+    }
+
+    target.status = 'rejected';
+    target.isFeatured = false;
+    target.rejectionReason = reason;
+    target.updatedAt = new Date().toISOString();
+
+    addNotification(
+      target.uploaderId,
+      'rejection',
+      'Application Rejected',
+      `Your submission "${target.name} v${target.version}" was rejected: ${reason}`,
+      target.id,
+    );
+
+    saveStore(store);
+    res.json({ app: toPublicApp(target) });
+  } catch (error) {
+    console.error('APK rejection failed:', error);
+    res.status(500).json({ error: 'Could not reject application.' });
   }
-
-  target.status = 'rejected';
-  target.isFeatured = false;
-  target.rejectionReason = reason;
-  target.updatedAt = new Date().toISOString();
-
-  addNotification(
-    target.uploaderId,
-    'rejection',
-    'Application Rejected',
-    `Your submission "${target.name} v${target.version}" was rejected: ${reason}`,
-    target.id,
-  );
-  saveStore(store);
-  res.json({ app: toPublicApp(target) });
 });
 
-app.delete('/api/admin/apps/:id', requireSuperAdmin, (req, res) => {
-  const store = getStore();
-  const target = store.apps.find((a) => a.id === req.params.id);
-  if (!target) {
-    res.status(404).json({ error: 'Application not found.' });
-    return;
-  }
-  if (target.apkStorageZone === 'public') {
-    const src = resolveConfined(PUBLIC_APK_DIR, target.apkStoragePath);
-    const dst = resolveConfined(PRIVATE_APK_DIR, target.apkStoragePath);
-    if (fs.existsSync(src)) {
-      fs.renameSync(src, dst);
+app.delete('/api/admin/apps/:id', requireSuperAdmin, async (req, res) => {
+  try {
+    const store = getStore();
+    const target = store.apps.find((a) => a.id === req.params.id);
+
+    if (!target) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
     }
-    target.apkStorageZone = 'private';
+
+    if (target.apkStorageZone === 'public') {
+      const filename = target.apkStoragePath.split('/').pop();
+
+      if (!filename || target.apkStoragePath !== `public/apks/${filename}`) {
+        res.status(400).json({ error: 'Invalid APK storage path.' });
+        return;
+      }
+
+      const destinationPath = `private/apks/${filename}`;
+      await moveStorageFile(target.apkStoragePath, destinationPath);
+      target.apkStoragePath = destinationPath;
+      target.apkStorageZone = 'private';
+    }
+
+    target.status = 'removed';
+    target.isFeatured = false;
+    target.updatedAt = new Date().toISOString();
+
+    addNotification(
+      target.uploaderId,
+      'security',
+      'Application Removed',
+      `"${target.name}" was removed from public listing by MORRISON.`,
+      target.id,
+    );
+
+    saveStore(store);
+    res.json({ app: toPublicApp(target) });
+  } catch (error) {
+    console.error('APK removal failed:', error);
+    res.status(500).json({ error: 'Could not remove application.' });
   }
-  target.status = 'removed';
-  target.isFeatured = false;
-  target.updatedAt = new Date().toISOString();
-  addNotification(
-    target.uploaderId,
-    'security',
-    'Application Removed',
-    `"${target.name}" was removed from public listing by MORRISON.`,
-    target.id,
-  );
-  saveStore(store);
-  res.json({ app: toPublicApp(target) });
 });
 
 app.patch('/api/admin/apps/:id/feature', requireSuperAdmin, (req, res) => {

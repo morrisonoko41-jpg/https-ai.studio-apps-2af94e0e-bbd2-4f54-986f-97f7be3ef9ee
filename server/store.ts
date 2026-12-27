@@ -431,7 +431,7 @@ function createSeedStore(): StoreSchema {
 }
 
 let cachedStore: StoreSchema | null = null;
-let supabase: ReturnType<typeof createClient> | null = null;
+let supabase: any = null;
 let writeQueue: Promise<void> = Promise.resolve();
 
 export async function initializeStore() {
@@ -519,6 +519,49 @@ export function saveStore(store: StoreSchema) {
     .catch(error => console.error('Store save queue failed:', error));
 }
 
+export async function uploadStorageFile(
+  filePath: string,
+  buffer: Buffer,
+  contentType: string,
+) {
+  if (!supabase) throw new Error('Supabase is not initialized.');
+
+  const { error } = await supabase.storage
+    .from('morrisons-app-files')
+    .upload(filePath, buffer, {
+      contentType,
+      upsert: true,
+    });
+
+  if (error) throw new Error(`Storage upload failed: ${error.message}`);
+}
+
+export async function downloadStorageFile(filePath: string): Promise<Buffer> {
+  if (!supabase) throw new Error('Supabase is not initialized.');
+
+  const { data, error } = await supabase.storage
+    .from('morrisons-app-files')
+    .download(filePath);
+
+  if (error || !data) {
+    throw new Error(`Storage download failed: ${error?.message || 'File not found.'}`);
+  }
+
+  return Buffer.from(await data.arrayBuffer());
+}
+
+export async function moveStorageFile(
+  sourcePath: string,
+  destinationPath: string,
+) {
+  if (!supabase) throw new Error('Supabase is not initialized.');
+
+  const { error } = await supabase.storage
+    .from('morrisons-app-files')
+    .move(sourcePath, destinationPath);
+
+  if (error) throw new Error(`Storage move failed: ${error.message}`);
+}
 export function toPublicUser(user: StoredUser): PublicUser {
   const { passwordHash: _omit, ...pub } = user;
   return pub;

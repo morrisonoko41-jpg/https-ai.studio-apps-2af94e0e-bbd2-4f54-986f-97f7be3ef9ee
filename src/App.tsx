@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppCategory, AppRecord, NotificationRecord, PublicUser } from '../shared/types.ts';
-import { api, setAuthToken } from './lib/api.ts';
+import { api, getAuthToken, setAuthToken } from './lib/api.ts';
 import { formatBytes, formatCount } from './lib/format.ts';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall.ts';
 import { AppCard } from './components/AppCard.tsx';
@@ -90,6 +90,17 @@ export default function App() {
   useEffect(() => {
     loadCatalog();
   }, [loadCatalog]);
+
+  useEffect(() => {
+    if (!getAuthToken()) return;
+    let active = true;
+    api.me().then(({ user }) => {
+      if (active) setCurrentUser(user);
+    }).catch(() => {
+      if (active) setAuthToken(null);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     loadNotifications();

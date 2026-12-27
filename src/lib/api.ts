@@ -11,11 +11,14 @@ import type {
   ReviewRecord,
 } from '../../shared/types.ts';
 
-// Strictly in-memory session token (never persisted in localStorage/sessionStorage)
-let memoryToken: string | null = null;
+// Persist the login session on this device.
+const TOKEN_KEY = 'morrisons_auth_token';
+let memoryToken: string | null = localStorage.getItem(TOKEN_KEY);
 
 export function setAuthToken(token: string | null) {
   memoryToken = token;
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
 }
 
 export function getAuthToken(): string | null {
