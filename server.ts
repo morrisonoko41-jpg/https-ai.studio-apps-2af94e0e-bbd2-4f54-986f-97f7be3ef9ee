@@ -1010,31 +1010,56 @@ Do not claim you visited or verified the source.
 Mark uncertain information as Unknown.
 This is a draft for human review, not an approval.
 `;
+let data: any = {};
+let succeeded = false;
 
-    const response = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
-      }
-    );
+const retryDelays = [2000, 4000];
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error('Gemini request failed:', response.status);
-      res.status(502).json({ error: 'Gemini could not prepare the listing. Check the server logs and API access.' });
-      return;
+for (let attempt = 0; attempt < 3; attempt++) {
+  const response = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json'
+        }
+      })
     }
+  );
 
-    const output = data.candidates?.[0]?.content?.parts
+  data = await response.json().catch(() => ({}));
+
+  if (response.ok) {
+    succeeded = true;
+    break;
+  }
+
+  const retryable = [429, 500, 502, 503, 504].includes(response.status);
+
+  if (!retryable || attempt === 2) {
+    console.error('Gemini request failed:', response.status);
+    res.status(502).json({
+      error: 'Gemini could not prepare the listing. Please try again later.'
+    });
+    return;
+  }
+
+  console.log(`Gemini retry ${attempt + 1} after HTTP ${response.status}`);
+
+  await new Promise(resolve =>
+    setTimeout(resolve, retryDelays[attempt])
+  );
+}
+
+if (!succeeded) return;
+
+const output = data.candidates?.[0]?.content?.parts
       ?.map((part: { text?: string }) => part.text || '')
       .join('');
 
