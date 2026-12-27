@@ -30,8 +30,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-
-  const res = await fetch(path, { ...options, headers });
+const API_BASE_URL = 'https://morrisons-mod-hub.onrender.com';
+const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : null;
 
@@ -132,7 +132,7 @@ export const api = {
   downloadApk: async (appId: string, fallbackName: string): Promise<{ sha256: string; sizeBytes: number }> => {
     const headers = new Headers();
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
-    const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/download`, { headers });
+    const res = await fetch(`${API_BASE_URL}/api/apps/${encodeURIComponent(appId)}/download`, { headers });
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
       throw new Error((errData && errData.error) || `Download failed (${res.status})`);
@@ -176,7 +176,7 @@ export const api = {
   inspectAdminApk: async (appId: string, name: string) => {
     const headers = new Headers();
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
-    const res = await fetch(`/api/admin/apps/${encodeURIComponent(appId)}/inspect-apk`, { headers });
+    const res = await fetch(`${API_BASE_URL}/api/admin/apps/${encodeURIComponent(appId)}/inspect-apk`, { headers });
     if (!res.ok) throw new Error('Could not retrieve quarantined APK.');
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
