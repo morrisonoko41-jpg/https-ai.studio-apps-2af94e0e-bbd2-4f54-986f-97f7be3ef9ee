@@ -18,6 +18,7 @@ import {
   ensureDirectories,
   getOrCreatePasscodeAdminUser,
   getStore,
+  initializeStore,
   PRIVATE_APK_DIR,
   PUBLIC_APK_DIR,
   PUBLIC_MEDIA_DIR,
@@ -1350,6 +1351,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 async function startServer() {
+  await initializeStore();
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

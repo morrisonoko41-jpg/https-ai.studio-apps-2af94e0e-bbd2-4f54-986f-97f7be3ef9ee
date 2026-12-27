@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { createClient } from '@supabase/supabase-js';
 import type {
   AppCategory,
   AppRecord,
@@ -430,30 +431,92 @@ function createSeedStore(): StoreSchema {
 }
 
 let cachedStore: StoreSchema | null = null;
+let supabase: ReturnType<typeof createClient> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
+export async function initializeStore() {
+  ensureDirectories();
+
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !key) {
+    throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.');
+  }
+
+  supabase = createClient(url, key);
+
+  const { data, error } = await supabase
+    .from('marketplace_store')
+    .select('payload')
+    .eq('id', 'main')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Supabase load failed: ${error.message}`);
+  }
+
+  if (data?.payload) {
+    cachedStore = data.payload as StoreSchema;
+    console.log('Store loaded from Supabase.');
+    return;
+  }
+
+  if (fs.existsSync(STORE_FILE)) {
+    cachedStore = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) as StoreSchema;
+    console.log('Migrating existing local store to Supabase...');
+  } else {
+    cachedStore = createSeedStore();
+  }
+
+  const { error: saveError } = await supabase
+    .from('marketplace_store')
+    .upsert({
+      id: 'main',
+      payload: cachedStore,
+      updated_at: new Date().toISOString(),
+    });
+
+  if (saveError) {
+    throw new Error(`Supabase initial save failed: ${saveError.message}`);
+  }
+
+  console.log('Store successfully initialized in Supabase.');
+}
 
 export function getStore(): StoreSchema {
-  if (cachedStore) return cachedStore;
-  ensureDirectories();
-  if (fs.existsSync(STORE_FILE)) {
-    try {
-      const raw = fs.readFileSync(STORE_FILE, 'utf8');
-      cachedStore = JSON.parse(raw) as StoreSchema;
-      return cachedStore;
-    } catch {
-      // Fallback to fresh seed if corrupted
-    }
+  if (!cachedStore) {
+    throw new Error('Store has not been initialized.');
   }
-  cachedStore = createSeedStore();
-  saveStore(cachedStore);
   return cachedStore;
 }
 
 export function saveStore(store: StoreSchema) {
+  cachedStore = store;
   ensureDirectories();
+
   const tmpFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), 'utf8');
   fs.renameSync(tmpFile, STORE_FILE);
-  cachedStore = store;
+
+  if (!supabase) {
+    console.error('Supabase is not initialized.');
+    return;
+  }
+
+  writeQueue = writeQueue
+    .then(async () => {
+      const { error } = await supabase!
+        .from('marketplace_store')
+        .upsert({
+          id: 'main',
+          payload: store,
+          updated_at: new Date().toISOString(),
+        });
+
+      if (error) console.error('Supabase store save failed:', error.message);
+    })
+    .catch(error => console.error('Store save queue failed:', error));
 }
 
 export function toPublicUser(user: StoredUser): PublicUser {
