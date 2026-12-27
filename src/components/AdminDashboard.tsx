@@ -22,7 +22,9 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatalogMutated }) => {
-  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats'>('apps');
+  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai'>('apps');
+  const [aiRequest, setAiRequest] = useState('');
+  const [aiSource, setAiSource] = useState('');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [apps, setApps] = useState<AppRecord[]>([]);
   const [users, setUsers] = useState<PublicUser[]>([]);
@@ -235,6 +237,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
             ['reports', `Reports (${stats?.openReports ?? 0} open)`],
             ['categories', `Categories (${categories.length})`],
             ['stats', 'Statistics'],
+            ['ai', '✨ AI Importer'],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -561,6 +564,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                     </button>
                   </div>
                 ))}
+              </div>
+            </div>
+          ) : tab === 'ai' ? (
+            <div className="max-w-2xl mx-auto space-y-5">
+              <div className="p-5 rounded-2xl bg-[#151515] border border-[#FFD700]/30">
+                <h2 className="text-xl font-bold text-[#FFD700]">AI App Importer</h2>
+                <p className="text-sm text-[#A0A0A0] mt-2">
+                  Prepare app submissions for admin review. Every submission stays pending until you approve it.
+                </p>
+                <span className="inline-block mt-3 text-xs text-yellow-400">
+                  AI service not connected yet
+                </span>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-[#151515] border border-[#262626] space-y-4">
+                <div>
+                  <label className="block text-sm text-white mb-2">App name</label>
+                  <input
+                    value={aiRequest}
+                    onChange={(e) => setAiRequest(e.target.value)}
+                    placeholder="Example: WhatsApp"
+                    className="w-full rounded-xl bg-black border border-[#262626] px-3 py-3 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-white mb-2">Official source link</label>
+                  <input
+                    value={aiSource}
+                    onChange={(e) => setAiSource(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full rounded-xl bg-black border border-[#262626] px-3 py-3 text-sm text-white"
+                  />
+                </div>
+                <p className="text-xs text-[#A0A0A0]">
+                  Only apps with legitimate distribution permission can be imported.
+                  APKs must be checked and quarantined before approval.
+                </p>
+                <button
+                  type="button"
+                  disabled
+                  className="w-full rounded-xl bg-[#FFD700]/40 text-black/60 font-semibold py-3 text-sm"
+                >
+                  AI connection not configured
+                </button>
               </div>
             </div>
           ) : stats ? (
