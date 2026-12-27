@@ -25,6 +25,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai'>('apps');
   const [aiRequest, setAiRequest] = useState('');
   const [aiSource, setAiSource] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState<Awaited<ReturnType<typeof api.prepareAiApp>>['result'] | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [apps, setApps] = useState<AppRecord[]>([]);
   const [users, setUsers] = useState<PublicUser[]>([]);
@@ -603,11 +606,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                 </p>
                 <button
                   type="button"
-                  disabled
-                  className="w-full rounded-xl bg-[#FFD700]/40 text-black/60 font-semibold py-3 text-sm"
+                  disabled={aiLoading || !aiRequest.trim()}
+                  onClick={async () => {
+                    setAiLoading(true);
+                    setAiError('');
+                    setAiResult(null);
+                    try {
+                      const response = await api.prepareAiApp(aiRequest.trim(), aiSource.trim());
+                      setAiResult(response.result);
+                    } catch (err) {
+                      setAiError(err instanceof Error ? err.message : 'Gemini request failed.');
+                    } finally {
+                      setAiLoading(false);
+                    }
+                  }}
+                  className="w-full rounded-xl bg-[#FFD700] disabled:opacity-50 text-black font-semibold py-3 text-sm"
                 >
-                  AI connection not configured
+                  {aiLoading ? 'Preparing app details...' : '✨ Prepare with Gemini'}
                 </button>
+                {aiError && <p className="text-sm text-red-400">{aiError}</p>}
+                {aiResult && (
+                  <div className="p-4 rounded-xl bg-black border border-[#FFD700]/30 space-y-2 text-sm text-white">
+                    <h3 className="text-lg font-bold text-[#FFD700]">{aiResult.name}</h3>
+                    <p>{aiResult.shortDescription}</p>
+                    <p>{aiResult.description}</p>
+                    <p><b>Developer:</b> {aiResult.developer}</p>
+                    <p><b>Version:</b> {aiResult.version}</p>
+                    <p><b>Package:</b> {aiResult.packageName}</p>
+                    <p><b>Category:</b> {aiResult.category}</p>
+                    <p><b>Verification:</b> {aiResult.verificationNotes}</p>
+                    <p className="text-yellow-400">Draft only — no app has been uploaded or approved.</p>
+                  </div>
+                )}
               </div>
             </div>
           ) : stats ? (

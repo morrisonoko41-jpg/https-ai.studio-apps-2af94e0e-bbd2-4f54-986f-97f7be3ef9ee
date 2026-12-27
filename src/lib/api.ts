@@ -188,6 +188,21 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+  prepareAiApp: (appName: string, sourceUrl: string) =>
+    request<{ result: {
+      name: string;
+      shortDescription: string;
+      description: string;
+      developer: string;
+      version: string;
+      packageName: string;
+      category: string;
+      sourceUrl: string;
+      verificationNotes: string;
+    }; status: string }>('/api/admin/ai/prepare', {
+      method: 'POST',
+      body: JSON.stringify({ appName, sourceUrl }),
+    }),
   approveApp: (appId: string) =>
     request<{ app: AppRecord }>(`/api/admin/apps/${encodeURIComponent(appId)}/approve`, { method: 'POST' }),
   rejectApp: (appId: string, reason: string) =>

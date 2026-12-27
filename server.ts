@@ -956,6 +956,101 @@ app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
   });
 });
 
+
+app.post('/api/admin/ai/prepare', requireSuperAdmin, async (req, res) => {
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
+      return;
+    }
+
+    const appName = typeof req.body?.appName === 'string'
+      ? req.body.appName.trim()
+      : '';
+    const sourceUrl = typeof req.body?.sourceUrl === 'string'
+      ? req.body.sourceUrl.trim()
+      : '';
+
+    if (!appName || appName.length > 80) {
+      res.status(400).json({ error: 'Enter an app name (maximum 80 characters).' });
+      return;
+    }
+
+    if (sourceUrl) {
+      try {
+        const parsed = new URL(sourceUrl);
+        if (parsed.protocol !== 'https:') throw new Error();
+      } catch {
+        res.status(400).json({ error: 'Source link must be a valid HTTPS URL.' });
+        return;
+      }
+    }
+
+    const prompt = `
+Prepare a draft app-store listing for: ${appName}
+Official source supplied by the administrator: ${sourceUrl || 'Not supplied'}
+
+Return ONLY valid JSON with these fields:
+{
+  "name": "App name",
+  "shortDescription": "Short description",
+  "description": "Detailed description",
+  "developer": "Developer name or Unknown",
+  "version": "Unknown unless verified",
+  "packageName": "Unknown unless verified",
+  "category": "Suggested category",
+  "sourceUrl": "Supplied source URL or empty",
+  "verificationNotes": "What still needs checking"
+}
+
+Important:
+Do not invent version numbers, package names, developer details or download links.
+Do not claim you visited or verified the source.
+Mark uncertain information as Unknown.
+This is a draft for human review, not an approval.
+`;
+
+    const response = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      console.error('Gemini request failed:', response.status);
+      res.status(502).json({ error: 'Gemini could not prepare the listing. Check the server logs and API access.' });
+      return;
+    }
+
+    const output = data.candidates?.[0]?.content?.parts
+      ?.map((part: { text?: string }) => part.text || '')
+      .join('');
+
+    if (!output) {
+      res.status(502).json({ error: 'Gemini returned an empty response.' });
+      return;
+    }
+
+    const result = JSON.parse(output);
+    res.json({ result, status: 'draft_for_review' });
+  } catch (error) {
+    console.error('AI preparation error:', error);
+    res.status(500).json({ error: 'Unable to prepare app information.' });
+  }
+});
+
 app.get('/api/admin/apps/:id/inspect-apk', requireSuperAdmin, (req, res) => {
   const store = getStore();
   const target = store.apps.find((a) => a.id === req.params.id);
