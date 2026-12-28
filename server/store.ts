@@ -572,6 +572,48 @@ export async function moveStorageFile(
 
   if (error) throw new Error(`Storage move failed: ${error.message}`);
 }
+
+export function ensureBotPublishers(store: StoreSchema): number {
+  const specialties = [
+    ['Android Games', 8, 'game'],
+    ['Productivity', 5, 'productivity'],
+    ['Android Utilities', 5, 'utility'],
+    ['Social & Communication', 4, 'social'],
+    ['Education', 3, 'education'],
+    ['Entertainment', 3, 'entertainment'],
+    ['Personalisation', 2, 'personalisation'],
+  ] as const;
+
+  let created = 0;
+
+  for (const [specialty, count, code] of specialties) {
+    for (let i = 1; i <= count; i++) {
+      const username = `morrisons_bot_${code}_${String(i).padStart(2, '0')}`;
+      if (store.users.some((user) => user.username === username)) continue;
+
+      store.users.push({
+        id: `bot-${code}-${String(i).padStart(2, '0')}`,
+        username,
+        displayName: `Morrison ${specialty} Publisher ${String(i).padStart(2, '0')}`,
+        email: `${username}@bots.morrisons.invalid`,
+        role: 'user',
+        avatarUrl: '/icon.svg',
+        bio: `Automated publisher account. Specialty: ${specialty}. Submissions require security scanning and administrator approval.`,
+        isVerifiedDeveloper: false,
+        isSuspended: false,
+        isAutomatedPublisher: true,
+        botSpecialty: specialty,
+        botStatus: 'active',
+        createdAt: new Date().toISOString(),
+        passwordHash: `locked:${crypto.randomBytes(32).toString('hex')}`,
+      });
+      created++;
+    }
+  }
+
+  return created;
+}
+
 export function toPublicUser(user: StoredUser): PublicUser {
   const { passwordHash: _omit, ...pub } = user;
   return pub;

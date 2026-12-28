@@ -34,6 +34,9 @@ export interface PublicUser {
   bio: string;
   isVerifiedDeveloper: boolean;
   isSuspended: boolean;
+  isAutomatedPublisher?: boolean;
+  botSpecialty?: string;
+  botStatus?: 'active' | 'paused';
   createdAt: string;
 }
 

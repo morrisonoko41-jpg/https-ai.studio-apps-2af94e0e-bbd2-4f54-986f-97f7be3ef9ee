@@ -22,7 +22,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatalogMutated }) => {
-  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai'>('apps');
+  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots'>('apps');
   const [aiRequest, setAiRequest] = useState('');
   const [aiSource, setAiSource] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -257,6 +257,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
             ['categories', `Categories (${categories.length})`],
             ['stats', 'Statistics'],
             ['ai', '✨ AI Importer'],
+  ['bots', `🤖 Bots (${users.filter(u => u.isAutomatedPublisher).length})`],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -663,6 +664,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                     <p><b>Verification:</b> {aiResult.verificationNotes}</p>
                     <p className="text-yellow-400">Draft only — no app has been uploaded or approved.</p>
                   </div>
+                )}
+              </div>
+            </div>
+          ) : tab === 'bots' ? (
+            <div className="space-y-5">
+              <div className="p-5 rounded-2xl bg-[#151515] border border-[#262626] space-y-3">
+                <h3 className="text-lg font-bold text-[#FFD700]">Automated Publishers</h3>
+                <p className="text-sm text-[#A0A0A0]">
+                  Manage your 30 automated publisher accounts. All app submissions require security scanning and administrator approval.
+                </p>
+                <p className="text-sm text-white">
+                  Total: {users.filter(u => u.isAutomatedPublisher).length} · Active: {users.filter(u => u.isAutomatedPublisher && u.botStatus === 'active').length} · Paused: {users.filter(u => u.isAutomatedPublisher && u.botStatus === 'paused').length}
+                </p>
+                <button
+                  onClick={async () => {
+                    try {
+                      const result = await api.seedBots();
+                      alert(result.message);
+                      await loadDashboard();
+                    } catch (err) {
+                      alert(err instanceof Error ? err.message : 'Could not create bots.');
+                    }
+                  }}
+                  className="rounded-xl bg-[#FFD700] text-black font-semibold px-5 py-3 text-sm"
+                >
+                  + Create 30 Bots
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {users.filter(u => u.isAutomatedPublisher).map(bot => (
+                  <div key={bot.id} className="p-4 rounded-xl bg-[#151515] border border-[#262626] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white">{bot.displayName}</p>
+                      <p className="text-xs text-[#A0A0A0]">@{bot.username}</p>
+                      <p className="text-xs text-[#FFD700] mt-1">{bot.botSpecialty}</p>
+                      <p className={`text-xs mt-1 ${bot.botStatus === 'active' ? 'text-green-400' : 'text-orange-400'}`}>
+                        {bot.botStatus === 'active' ? '● Active' : '● Paused'}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api.setBotStatus(bot.id, bot.botStatus === 'active' ? 'paused' : 'active');
+                            await loadDashboard();
+                          } catch (err) {
+                            alert(err instanceof Error ? err.message : 'Could not update bot.');
+                          }
+                        }}
+                        className="rounded-lg border border-[#FFD700]/50 text-[#FFD700] px-3 py-2 text-xs"
+                      >
+                        {bot.botStatus === 'active' ? 'Pause' : 'Activate'}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Remove ${bot.displayName}?`)) return;
+                          try {
+                            await api.removeBot(bot.id);
+                            await loadDashboard();
+                          } catch (err) {
+                            alert(err instanceof Error ? err.message : 'Could not remove bot.');
+                          }
+                        }}
+                        className="rounded-lg border border-red-500/50 text-red-400 px-3 py-2 text-xs"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {users.filter(u => u.isAutomatedPublisher).length === 0 && (
+                  <p className="text-sm text-[#A0A0A0] text-center py-8">
+                    No bots created yet. Select Create 30 Bots to add them.
+                  </p>
                 )}
               </div>
             </div>

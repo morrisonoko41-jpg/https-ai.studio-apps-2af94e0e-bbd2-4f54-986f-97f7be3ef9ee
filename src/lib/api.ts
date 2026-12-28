@@ -266,6 +266,19 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ isVerifiedDeveloper }),
     }),
+  seedBots: () =>
+    request<{ message: string; created: number; total: number }>('/api/admin/bots/seed', {
+      method: 'POST',
+    }),
+  setBotStatus: (botId: string, status: 'active' | 'paused') =>
+    request<{ user: PublicUser }>(`/api/admin/bots/${encodeURIComponent(botId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  removeBot: (botId: string) =>
+    request<{ message: string }>(`/api/admin/bots/${encodeURIComponent(botId)}`, {
+      method: 'DELETE',
+    }),
   suspendUser: (userId: string, isSuspended: boolean) =>
     request<{ user: PublicUser }>(`/api/admin/users/${encodeURIComponent(userId)}/suspend`, {
       method: 'PATCH',

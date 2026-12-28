@@ -21,6 +21,7 @@ import {
   ensureDirectories,
   getOrCreatePasscodeAdminUser,
   getStore,
+  ensureBotPublishers,
   initializeStore,
   PRIVATE_APK_DIR,
   PUBLIC_APK_DIR,
@@ -1469,6 +1470,68 @@ app.patch('/api/admin/users/:id/suspend', requireSuperAdmin, (req, res) => {
   target.isSuspended = Boolean(req.body?.isSuspended);
   saveStore(store);
   res.json({ user: toPublicUser(target) });
+});
+
+
+app.post('/api/admin/bots/seed', requireSuperAdmin, (req, res) => {
+  const store = getStore();
+  const created = ensureBotPublishers(store);
+  if (created > 0) saveStore(store);
+
+  res.json({
+    message: `${created} new automated publisher accounts created.`,
+    created,
+    total: store.users.filter((u) => u.isAutomatedPublisher).length,
+  });
+});
+
+app.patch('/api/admin/bots/:id/status', requireSuperAdmin, (req, res) => {
+  const store = getStore();
+  const bot = store.users.find(
+    (u) => u.id === req.params.id && u.isAutomatedPublisher === true
+  );
+
+  if (!bot) {
+    res.status(404).json({ error: 'Automated publisher not found.' });
+    return;
+  }
+
+  const status = req.body?.status;
+  if (status !== 'active' && status !== 'paused') {
+    res.status(400).json({ error: 'Status must be active or paused.' });
+    return;
+  }
+
+  bot.botStatus = status;
+  bot.isSuspended = status === 'paused';
+  saveStore(store);
+  res.json({ user: toPublicUser(bot) });
+});
+
+app.delete('/api/admin/bots/:id', requireSuperAdmin, (req, res) => {
+  const store = getStore();
+  const index = store.users.findIndex(
+    (u) => u.id === req.params.id && u.isAutomatedPublisher === true
+  );
+
+  if (index === -1) {
+    res.status(404).json({ error: 'Automated publisher not found.' });
+    return;
+  }
+
+  const bot = store.users[index];
+  const hasApps = store.apps.some((app) => app.uploaderId === bot.id);
+
+  if (hasApps) {
+    res.status(409).json({
+      error: 'This bot has app submissions. Remove or reassign its apps before deleting the account.',
+    });
+    return;
+  }
+
+  store.users.splice(index, 1);
+  saveStore(store);
+  res.json({ message: 'Automated publisher removed.' });
 });
 
 app.post('/api/admin/categories', requireSuperAdmin, (req, res) => {
