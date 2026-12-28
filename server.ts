@@ -1116,7 +1116,8 @@ This is a draft for human review, not an approval.`;
               body: JSON.stringify({
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: { responseMimeType: 'application/json' }
-              })
+              }),
+              signal: AbortSignal.timeout(20000)
             }
           );
 
@@ -1139,8 +1140,19 @@ This is a draft for human review, not an approval.`;
             console.log(`[MORRISON AI] Gemini retry ${attempt + 1} after HTTP ${response.status}`);
             await new Promise(resolve => setTimeout(resolve, delay));
           }
-        } catch (error) {
+        } catch (error: any) {
           console.error('[MORRISON AI] Gemini connection error:', error);
+
+          const timedOut =
+            error?.name === 'TimeoutError' ||
+            error?.name === 'AbortError' ||
+            error?.cause?.code === 'UND_ERR_HEADERS_TIMEOUT';
+
+          if (timedOut) {
+            console.log('[MORRISON AI] Gemini timed out. Switching to backup immediately.');
+            break;
+          }
+
           if (attempt < 2) {
             await new Promise(resolve => setTimeout(resolve, [2000, 4000][attempt]));
           }
