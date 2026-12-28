@@ -1,6 +1,6 @@
-import { Filesystem, Directory } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const ApkDownload = registerPlugin<{ save(options: { filename: string; data: string }): Promise<void> }>('ApkDownload');
 import type {
   AdminStats,
   AdminStatusResponse,
@@ -161,18 +161,7 @@ export const api = {
         reader.readAsDataURL(blob);
       });
 
-      const saved = await Filesystem.writeFile({
-        path: filename,
-        data: base64,
-        directory: Directory.Cache,
-      });
-
-      await Share.share({
-        title: filename,
-        text: 'Save this APK to your Downloads folder.',
-        url: saved.uri,
-        dialogTitle: 'Save downloaded APK',
-      });
+      await ApkDownload.save({ filename, data: base64 });
     } else {
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
