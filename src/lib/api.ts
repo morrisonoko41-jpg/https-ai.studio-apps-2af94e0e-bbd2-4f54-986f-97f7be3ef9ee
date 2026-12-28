@@ -196,6 +196,10 @@ export const api = {
       categories: AppCategory[];
       reports: ReportRecord[];
     }>('/api/admin/dashboard'),
+    deleteAllApps: () => request<{
+      message: string;
+      deletedCounts: { apps: number; reviews: number; downloads: number; reports: number };
+    }>('/api/admin/apps', { method: 'DELETE' }),
   inspectAdminApk: async (appId: string, name: string) => {
     const headers = new Headers();
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);

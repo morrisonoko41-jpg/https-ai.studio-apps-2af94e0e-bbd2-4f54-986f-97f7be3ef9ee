@@ -36,6 +36,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [deletingAllApps, setDeletingAllApps] = useState(false);
 
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -71,6 +72,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const flash = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(''), 3000);
+  };
+
+  const handleDeleteAllApps = async () => {
+    if (!window.confirm('DELETE ALL APPS? This will permanently remove every app listing, review, download record and report. User accounts and APK storage files will remain. Continue?')) return;
+    setDeletingAllApps(true);
+    try {
+      const result = await api.deleteAllApps();
+      flash(`Deleted ${result.deletedCounts.apps} apps and their related records.`);
+      await loadDashboard();
+      onCatalogMutated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk deletion failed.');
+    } finally {
+      setDeletingAllApps(false);
+    }
   };
 
   const handleApprove = async (id: string) => {
@@ -270,6 +286,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
             <p className="py-16 text-center text-sm text-[#A0A0A0]">Loading admin console…</p>
           ) : tab === 'apps' ? (
             <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-xl border border-red-900 bg-red-950/30">
+                    <div>
+                      <h3 className="text-sm font-bold text-red-400">Danger zone: Clear marketplace</h3>
+                      <p className="text-xs text-gray-400 mt-1">Delete all app listings and related records. User accounts remain.</p>
+                    </div>
+                    <button onClick={handleDeleteAllApps} disabled={deletingAllApps || apps.length === 0}
+                      className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold disabled:opacity-40">
+                      {deletingAllApps ? 'DELETING...' : 'DELETE ALL APPS'}
+                    </button>
+                  </div>
               {apps.length === 0 ? (
                 <p className="text-sm text-[#A0A0A0]">No submissions found.</p>
               ) : (
