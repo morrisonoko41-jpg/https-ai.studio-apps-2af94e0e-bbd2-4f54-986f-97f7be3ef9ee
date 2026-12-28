@@ -33,6 +33,7 @@ export function formatRelativeDate(iso: string): string {
 
 export function safeImageUrl(url?: string): string {
   if (!url) return '/icon.svg';
+  if (url.startsWith('/uploads/')) return `https://morrisons-mod-hub.onrender.com${url}`;
   if (url.startsWith('/') && !url.startsWith('//')) return url;
   try {
     const parsed = new URL(url);
