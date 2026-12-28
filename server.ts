@@ -1050,13 +1050,8 @@ app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
 
 app.post('/api/admin/ai/prepare', requireSuperAdmin, async (req, res) => {
   console.log('[MORRISON AI] Request received');
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
-      return;
-    }
 
+  try {
     const appName = typeof req.body?.appName === 'string'
       ? req.body.appName.trim()
       : '';
@@ -1079,8 +1074,7 @@ app.post('/api/admin/ai/prepare', requireSuperAdmin, async (req, res) => {
       }
     }
 
-    const prompt = `
-Prepare a draft app-store listing for: ${appName}
+    const prompt = `Prepare a draft app-store listing for: ${appName}
 Official source supplied by the administrator: ${sourceUrl || 'Not supplied'}
 
 Return ONLY valid JSON with these fields:
@@ -1100,68 +1094,107 @@ Important:
 Do not invent version numbers, package names, developer details or download links.
 Do not claim you visited or verified the source.
 Mark uncertain information as Unknown.
-This is a draft for human review, not an approval.
-`;
-let data: any = {};
-let succeeded = false;
+This is a draft for human review, not an approval.`;
 
-const retryDelays = [2000, 4000];
+    let output = '';
+    let provider = '';
 
-for (let attempt = 0; attempt < 3; attempt++) {
-  const response = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json'
+    // Try Gemini first, with retries for temporary failures.
+    const geminiKey = process.env.GEMINI_API_KEY;
+
+    if (geminiKey) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const response = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': geminiKey
+              },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { responseMimeType: 'application/json' }
+              })
+            }
+          );
+
+          const data: any = await response.json().catch(() => ({}));
+
+          if (response.ok) {
+            output = data.candidates?.[0]?.content?.parts
+              ?.map((part: { text?: string }) => part.text || '')
+              .join('') || '';
+            if (output) provider = 'Gemini';
+            break;
+          }
+
+          console.error('[MORRISON AI] Gemini error:', response.status, JSON.stringify(data));
+
+          if (![429, 500, 502, 503, 504].includes(response.status)) break;
+
+          if (attempt < 2) {
+            const delay = [2000, 4000][attempt];
+            console.log(`[MORRISON AI] Gemini retry ${attempt + 1} after HTTP ${response.status}`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+          }
+        } catch (error) {
+          console.error('[MORRISON AI] Gemini connection error:', error);
+          if (attempt < 2) {
+            await new Promise(resolve => setTimeout(resolve, [2000, 4000][attempt]));
+          }
         }
-      })
+      }
     }
-  );
 
-  data = await response.json().catch(() => ({}));
+    // If Gemini is unavailable, use OpenRouter's free-model router.
+    if (!output && process.env.OPENROUTER_API_KEY) {
+      console.log('[MORRISON AI] Switching to OpenRouter backup');
 
-  if (response.ok) {
-    succeeded = true;
-    break;
-  }
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://morrisons-mod-hub.onrender.com',
+          'X-Title': 'MORRISONS MOD STORE'
+        },
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          messages: [
+            { role: 'user', content: prompt }
+          ]
+        })
+      });
 
-  const retryable = [429, 500, 502, 503, 504].includes(response.status);
+      const data: any = await response.json().catch(() => ({}));
 
-  if (!retryable || attempt === 2) {
-    console.error('Gemini request failed:', response.status, JSON.stringify(data));
-    res.status(502).json({
-      error: 'Gemini could not prepare the listing. Please try again later.'
-    });
-    return;
-  }
-
-  console.log(`Gemini retry ${attempt + 1} after HTTP ${response.status}`);
-
-  await new Promise(resolve =>
-    setTimeout(resolve, retryDelays[attempt])
-  );
-}
-
-if (!succeeded) return;
-
-const output = data.candidates?.[0]?.content?.parts
-      ?.map((part: { text?: string }) => part.text || '')
-      .join('');
+      if (response.ok) {
+        const content = data.choices?.[0]?.message?.content;
+        output = typeof content === 'string' ? content : '';
+        if (output) provider = 'OpenRouter';
+      } else {
+        console.error('[MORRISON AI] OpenRouter error:', response.status, JSON.stringify(data));
+      }
+    }
 
     if (!output) {
-      res.status(502).json({ error: 'Gemini returned an empty response.' });
+      res.status(502).json({
+        error: 'Both AI providers are unavailable or returned no response. Please try again later.'
+      });
       return;
     }
 
-    const result = JSON.parse(output);
-    res.json({ result, status: 'draft_for_review' });
+    // Remove optional Markdown fences before parsing the JSON.
+    const cleanedOutput = output
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+
+    const result = JSON.parse(cleanedOutput);
+    console.log(`[MORRISON AI] Listing prepared using ${provider}`);
+    res.json({ result, status: 'draft_for_review', provider });
   } catch (error) {
     console.error('AI preparation error:', error);
     res.status(500).json({ error: 'Unable to prepare app information.' });

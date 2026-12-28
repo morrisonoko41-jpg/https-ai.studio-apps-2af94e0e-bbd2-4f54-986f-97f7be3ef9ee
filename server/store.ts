@@ -432,6 +432,7 @@ function createSeedStore(): StoreSchema {
     apps,
     reviews,
     downloads: [],
+    wishlist: [],
     notifications: [],
     reports: [],
   };

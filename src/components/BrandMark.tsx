@@ -27,8 +27,8 @@ export const VerifiedBadge: React.FC<{ title?: string; size?: number }> = ({
   title = 'Verified developer',
   size = 15,
 }) => (
-  <span title={title} aria-label={title} className="inline-flex items-center shrink-0 text-[#FFD700]">
-    <BadgeCheck size={size} className="fill-[#FFD700] text-black" strokeWidth={2} />
+  <span title={`${title} — Verified by MORRISONS MOD STORE`} aria-label={`${title} — Verified by MORRISONS MOD STORE`} className="inline-flex items-center shrink-0 text-[#1877F2]">
+    <BadgeCheck size={size} className="fill-[#1877F2] text-white" strokeWidth={2.5} />
   </span>
 );
 
