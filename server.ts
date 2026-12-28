@@ -1049,6 +1049,7 @@ app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
 
 
 app.post('/api/admin/ai/prepare', requireSuperAdmin, async (req, res) => {
+  console.log('[MORRISON AI] Request received');
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
