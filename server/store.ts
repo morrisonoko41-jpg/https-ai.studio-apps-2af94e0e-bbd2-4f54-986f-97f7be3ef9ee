@@ -23,6 +23,12 @@ export interface StoredApp extends AppRecord {
   apkStorageZone: 'private' | 'public';
 }
 
+export interface WishlistRecord {
+  userId: string;
+  appId: string;
+  createdAt: string;
+}
+
 export interface StoreSchema {
   adminClaimed: boolean;
   users: StoredUser[];
@@ -32,6 +38,7 @@ export interface StoreSchema {
   downloads: DownloadHistoryRecord[];
   notifications: NotificationRecord[];
   reports: ReportRecord[];
+  wishlist: WishlistRecord[];
 }
 
 export const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -458,6 +465,7 @@ export async function initializeStore() {
 
   if (data?.payload) {
     cachedStore = data.payload as StoreSchema;
+    cachedStore.wishlist ??= [];
     console.log('Store loaded from Supabase.');
     return;
   }
@@ -469,6 +477,7 @@ export async function initializeStore() {
     cachedStore = createSeedStore();
   }
 
+  cachedStore.wishlist ??= [];
   const { error: saveError } = await supabase
     .from('marketplace_store')
     .upsert({

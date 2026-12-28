@@ -274,6 +274,50 @@ app.get('/api/apps', (req, res) => {
   });
 });
 
+app.get('/api/wishlist', requireAuth, (req: AuthedRequest, res) => {
+  const store = getStore();
+  store.wishlist ??= [];
+  const savedIds = store.wishlist
+    .filter((item) => item.userId === req.user!.id)
+    .map((item) => item.appId);
+  const apps = store.apps
+    .filter((item) => savedIds.includes(item.id) && item.status === 'approved')
+    .map(toPublicApp);
+  res.json({ apps });
+});
+
+app.post('/api/wishlist/:id', requireAuth, (req: AuthedRequest, res) => {
+  const store = getStore();
+  store.wishlist ??= [];
+  const item = store.apps.find((app) => app.id === req.params.id && app.status === 'approved');
+  if (!item) {
+    res.status(404).json({ error: 'Application not found.' });
+    return;
+  }
+  const exists = store.wishlist.some(
+    (entry) => entry.userId === req.user!.id && entry.appId === item.id
+  );
+  if (!exists) {
+    store.wishlist.push({
+      userId: req.user!.id,
+      appId: item.id,
+      createdAt: new Date().toISOString(),
+    });
+    saveStore(store);
+  }
+  res.json({ success: true });
+});
+
+app.delete('/api/wishlist/:id', requireAuth, (req: AuthedRequest, res) => {
+  const store = getStore();
+  store.wishlist ??= [];
+  store.wishlist = store.wishlist.filter(
+    (entry) => !(entry.userId === req.user!.id && entry.appId === req.params.id)
+  );
+  saveStore(store);
+  res.json({ success: true });
+});
+
 app.get('/api/apps/:id', (req, res) => {
   const store = getStore();
   const item = store.apps.find((a) => a.id === req.params.id);

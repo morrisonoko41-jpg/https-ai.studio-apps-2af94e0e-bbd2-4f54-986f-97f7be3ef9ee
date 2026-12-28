@@ -4,6 +4,7 @@ import {
   Download,
   Gamepad2,
   Home,
+  Heart,
   LayoutGrid,
   Search,
   Shield,
@@ -27,7 +28,7 @@ import { ProfileView } from './components/ProfileView.tsx';
 import { UploadView } from './components/UploadView.tsx';
 import { AdminDashboard } from './components/AdminDashboard.tsx';
 
-type NavTab = 'home' | 'games' | 'apps' | 'upload' | 'profile';
+type NavTab = 'home' | 'games' | 'apps' | 'wishlist' | 'upload' | 'profile';
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -36,6 +37,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [categories, setCategories] = useState<AppCategory[]>([]);
   const [apps, setApps] = useState<AppRecord[]>([]);
+  const [wishlistApps, setWishlistApps] = useState<AppRecord[]>([]);
   const [disclaimer, setDisclaimer] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -72,6 +74,19 @@ export default function App() {
     }
   }, []);
 
+  const loadWishlist = useCallback(async () => {
+    if (!currentUser) {
+      setWishlistApps([]);
+      return;
+    }
+    try {
+      const res = await api.getWishlist();
+      setWishlistApps(res.apps);
+    } catch {
+      // Ignore temporary wishlist loading errors
+    }
+  }, [currentUser]);
+
   const loadNotifications = useCallback(async () => {
     if (!currentUser) {
       setNotifications([]);
@@ -105,6 +120,31 @@ export default function App() {
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+
+  useEffect(() => {
+    loadWishlist();
+  }, [loadWishlist]);
+
+  const handleToggleWishlist = async (appId: string) => {
+    if (!currentUser) {
+      alert('Please log in to save apps to your Wishlist.');
+      return;
+    }
+
+    const exists = wishlistApps.some((app) => app.id === appId);
+
+    try {
+      if (exists) {
+        await api.removeFromWishlist(appId);
+        setWishlistApps((prev) => prev.filter((app) => app.id !== appId));
+      } else {
+        await api.addToWishlist(appId);
+        await loadWishlist();
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Unable to update Wishlist.');
+    }
+  };
 
   const handleAuthSuccess = (user: PublicUser, token: string) => {
     setAuthToken(token);
@@ -210,6 +250,7 @@ export default function App() {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'games', label: 'Games', icon: Gamepad2 },
     { id: 'apps', label: 'Apps', icon: LayoutGrid },
+    { id: 'wishlist', label: 'Wishlist', icon: Heart },
     { id: 'upload', label: 'Upload', icon: Upload },
     { id: 'profile', label: 'Profile', icon: User },
   ];
@@ -310,7 +351,30 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pb-24 md:pb-12">
-        {activeTab === 'upload' ? (
+        {activeTab === 'wishlist' ? (
+          <div className="py-5 md:py-7 space-y-8">
+            <section className="space-y-2">
+              <h1 className="text-2xl sm:text-3xl font-bold text-white">My Wishlist</h1>
+              <p className="text-sm text-[#A0A0A0]">Your saved apps, all in one place.</p>
+            </section>
+            {wishlistApps.length === 0 ? (
+              <div className="py-16 text-center space-y-4">
+                <Heart size={48} className="mx-auto text-[#FFD700]" />
+                <h2 className="text-xl font-bold text-white">Your Wishlist is empty</h2>
+                <p className="text-sm text-[#A0A0A0]">Save apps you love and find them here later.</p>
+                <button type="button" onClick={() => switchTab('apps')} className="px-6 py-3 rounded-xl bg-[#FFD700] text-black font-bold">
+                  Browse Apps
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {wishlistApps.map((app) => (
+                  <AppCard key={app.id} app={app} onSelect={setSelectedAppId} isWishlisted={true} onToggleWishlist={handleToggleWishlist} />
+                ))}
+              </div>
+            )}
+          </div>
+         ) : activeTab === 'upload' ? (
           <UploadView
             currentUser={currentUser}
             categories={categories}
@@ -527,7 +591,7 @@ export default function App() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {filteredApps.map((app) => (
-                      <AppCard key={app.id} app={app} onSelect={setSelectedAppId} />
+                      <AppCard key={app.id} app={app} onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === app.id)} onToggleWishlist={handleToggleWishlist} />
                     ))}
                   </div>
                 )}
@@ -593,10 +657,10 @@ export default function App() {
                       {/* Secondary Featured List */}
                       <div className="lg:col-span-4 flex flex-col gap-3">
                         {featuredApps.slice(1, 3).map((app) => (
-                          <AppCard key={app.id} app={app} onSelect={setSelectedAppId} />
+                          <AppCard key={app.id} app={app} onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === app.id)} onToggleWishlist={handleToggleWishlist} />
                         ))}
                         {featuredApps.length < 2 && popularApps[1] && (
-                          <AppCard app={popularApps[1]} onSelect={setSelectedAppId} />
+                          <AppCard app={popularApps[1]} onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === popularApps[1].id)} onToggleWishlist={handleToggleWishlist} />
                         )}
                       </div>
                     </div>
@@ -620,7 +684,7 @@ export default function App() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {latestApps.map((app) => (
-                      <AppCard key={app.id} app={app} onSelect={setSelectedAppId} />
+                      <AppCard key={app.id} app={app} onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === app.id)} onToggleWishlist={handleToggleWishlist} />
                     ))}
                   </div>
                 </section>
@@ -631,7 +695,7 @@ export default function App() {
                     <h2 className="text-lg sm:text-xl font-bold text-white">Popular Downloads</h2>
                     <div className="space-y-2.5">
                       {popularApps.map((app) => (
-                        <AppCard key={app.id} app={app} variant="row" onSelect={setSelectedAppId} />
+                        <AppCard key={app.id} app={app} variant="row" onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === app.id)} onToggleWishlist={handleToggleWishlist} />
                       ))}
                     </div>
                   </div>
@@ -640,7 +704,7 @@ export default function App() {
                     <h2 className="text-lg sm:text-xl font-bold text-white">Recommended</h2>
                     <div className="space-y-2.5">
                       {recommendedApps.map((app) => (
-                        <AppCard key={app.id} app={app} variant="row" onSelect={setSelectedAppId} />
+                        <AppCard key={app.id} app={app} variant="row" onSelect={setSelectedAppId} isWishlisted={wishlistApps.some((saved) => saved.id === app.id)} onToggleWishlist={handleToggleWishlist} />
                       ))}
                     </div>
                   </div>

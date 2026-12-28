@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Star } from 'lucide-react';
+import { Download, Star, Heart } from 'lucide-react';
 import type { AppRecord } from '../../shared/types.ts';
 import { formatBytes, formatCount } from '../lib/format.ts';
 import { SafeImage, VerifiedBadge } from './BrandMark.tsx';
@@ -8,16 +8,41 @@ interface AppCardProps {
   app: AppRecord;
   onSelect: (appId: string) => void;
   variant?: 'grid' | 'row';
+  isWishlisted?: boolean;
+  onToggleWishlist?: (appId: string) => void;
 }
 
-export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid' }) => {
+export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid', isWishlisted = false, onToggleWishlist }) => {
   if (variant === 'row') {
     return (
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onSelect(app.id)}
-        className="w-full min-h-[76px] flex items-center gap-3.5 px-3.5 py-3 bg-[#151515] hover:bg-[#1c1c1c] active:bg-[#222222] border border-[#262626] rounded-2xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect(app.id);
+          }
+        }}
+        className="relative w-full min-h-[76px] flex items-center gap-3.5 px-3.5 py-3 bg-[#151515] hover:bg-[#1c1c1c] active:bg-[#222222] border border-[#262626] rounded-2xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]"
       >
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
+        onClick={(e) => { e.stopPropagation(); onToggleWishlist?.(app.id); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleWishlist?.(app.id);
+          }
+        }}
+        className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/80 text-white"
+      >
+        <Heart size={18} className={isWishlisted ? "fill-red-500 text-red-500" : ""} />
+      </span>
         <div className="w-14 h-14 rounded-2xl overflow-hidden bg-black border border-[#262626] shrink-0">
           <SafeImage
             src={app.iconUrl}
@@ -52,16 +77,40 @@ export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid
             <span>{formatCount(app.downloadsCount)}</span>
           </div>
         </div>
-      </button>
+      </div>
     );
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(app.id)}
-      className="group flex flex-col w-full h-full p-4 bg-[#151515] hover:bg-[#1c1c1c] border border-[#262626] rounded-2xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]"
+    <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onSelect(app.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect(app.id);
+          }
+        }}
+      className="group relative flex flex-col w-full h-full p-4 bg-[#151515] hover:bg-[#1c1c1c] border border-[#262626] rounded-2xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]"
     >
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
+        onClick={(e) => { e.stopPropagation(); onToggleWishlist?.(app.id); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleWishlist?.(app.id);
+          }
+        }}
+        className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/80 text-white"
+      >
+        <Heart size={18} className={isWishlisted ? "fill-red-500 text-red-500" : ""} />
+      </span>
+
       <div className="flex items-start gap-3.5">
         <div className="w-14 h-14 rounded-2xl overflow-hidden bg-black border border-[#262626] shrink-0">
           <SafeImage
@@ -96,6 +145,6 @@ export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid
         </div>
         <span className="font-mono text-[11px] shrink-0">v{app.version} · {formatBytes(app.apkSizeBytes)}</span>
       </div>
-    </button>
+    </div>
   );
 };

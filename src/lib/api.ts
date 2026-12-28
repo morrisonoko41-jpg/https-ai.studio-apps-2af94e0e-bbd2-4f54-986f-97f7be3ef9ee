@@ -115,6 +115,18 @@ export const api = {
   markAllNotificationsRead: () =>
     request<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
 
+  // Wishlist
+  getWishlist: () =>
+    request<{ apps: AppRecord[] }>('/api/wishlist'),
+  addToWishlist: (appId: string) =>
+    request<{ success: boolean }>(`/api/wishlist/${encodeURIComponent(appId)}`, {
+      method: 'POST',
+    }),
+  removeFromWishlist: (appId: string) =>
+    request<{ success: boolean }>(`/api/wishlist/${encodeURIComponent(appId)}`, {
+      method: 'DELETE',
+    }),
+
   // Submissions, Reviews, Reports
   submitApp: (formData: FormData) =>
     request<{ statusMessage: string; app: AppRecord }>('/api/apps/submit', {
