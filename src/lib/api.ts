@@ -1,3 +1,6 @@
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { Capacitor } from '@capacitor/core';
 import type {
   AdminStats,
   AdminStatusResponse,
@@ -136,24 +139,51 @@ export const api = {
   downloadApk: async (appId: string, fallbackName: string): Promise<{ sha256: string; sizeBytes: number }> => {
     const headers = new Headers();
     if (memoryToken) headers.set('Authorization', `Bearer ${memoryToken}`);
+
     const res = await fetch(`${API_BASE_URL}/api/apps/${encodeURIComponent(appId)}/download`, { headers });
+
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
       throw new Error((errData && errData.error) || `Download failed (${res.status})`);
     }
+
     const sha256 = res.headers.get('X-Integrity-SHA256') || '';
     const disp = res.headers.get('Content-Disposition') || '';
     const match = disp.match(/filename="([^"]+)"/);
-    const filename = match ? match[1] : `${fallbackName}.apk`;
+    const filename = (match ? match[1] : `${fallbackName}.apk`).replace(/[^a-zA-Z0-9._-]/g, '_');
     const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+    if (Capacitor.isNativePlatform()) {
+      const reader = new FileReader();
+      const base64 = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error('Could not prepare APK file'));
+        reader.readAsDataURL(blob);
+      });
+
+      const saved = await Filesystem.writeFile({
+        path: filename,
+        data: base64,
+        directory: Directory.Cache,
+      });
+
+      await Share.share({
+        title: filename,
+        text: 'Save this APK to your Downloads folder.',
+        url: saved.uri,
+        dialogTitle: 'Save downloaded APK',
+      });
+    } else {
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
     return { sha256, sizeBytes: blob.size };
   },
 
