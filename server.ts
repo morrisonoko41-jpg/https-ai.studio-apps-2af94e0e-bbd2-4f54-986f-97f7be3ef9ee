@@ -938,6 +938,25 @@ app.post('/api/admin/passcode-login', (req, res) => {
   res.json({ user: toPublicUser(adminUser), token });
 });
 
+app.delete('/api/admin/apps', requireSuperAdmin, (_req, res) => {
+  const store = getStore();
+
+  const deletedCounts = {
+    apps: store.apps.length,
+    reviews: store.reviews.length,
+    downloads: store.downloads.length,
+    reports: store.reports.length,
+  };
+
+  store.apps = [];
+  store.reviews = [];
+  store.downloads = [];
+  store.reports = [];
+
+  saveStore(store);
+  res.json({ message: 'All app listings and related records deleted.', deletedCounts });
+});
+
 app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
   const store = getStore();
   const catTotals = new Map<string, { categoryName: string; downloads: number; count: number }>();
