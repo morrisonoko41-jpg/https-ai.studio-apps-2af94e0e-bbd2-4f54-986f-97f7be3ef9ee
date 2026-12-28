@@ -1134,7 +1134,7 @@ for (let attempt = 0; attempt < 3; attempt++) {
   const retryable = [429, 500, 502, 503, 504].includes(response.status);
 
   if (!retryable || attempt === 2) {
-    console.error('Gemini request failed:', response.status);
+    console.error('Gemini request failed:', response.status, JSON.stringify(data));
     res.status(502).json({
       error: 'Gemini could not prepare the listing. Please try again later.'
     });
