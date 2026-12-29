@@ -193,6 +193,12 @@ export const api = {
   },
 
   // Admin (MORRISON)
+  bulkImportApks: (files: File[], metadata: unknown[]) => {
+    const fd = new FormData();
+    files.forEach((file) => fd.append('apks', file));
+    fd.append('manifest', JSON.stringify(metadata));
+    return request<{ createdCount: number; rejectedCount: number; created: Array<{ id: string; name: string }>; rejected: Array<{ name: string; reason: string }> }>('/api/admin/bulk-import', { method: 'POST', body: fd });
+  },
   getAdminStatus: () => request<AdminStatusResponse>('/api/admin/status'),
   claimAdmin: (email: string, password: string) =>
     request<{ user: PublicUser; token: string }>('/api/admin/claim', {
