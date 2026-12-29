@@ -765,6 +765,133 @@ app.post(
   },
 );
 
+
+const FDROID_INDEX_URL = 'https://f-droid.org/repo/index-v1.json';
+const FDROID_ALLOWED_LICENSES = new Set([
+  'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'GPL-2.0-only', 'GPL-2.0-or-later',
+  'GPL-3.0-only', 'GPL-3.0-or-later', 'LGPL-2.1-only', 'LGPL-2.1-or-later',
+  'LGPL-3.0-only', 'LGPL-3.0-or-later', 'MIT', 'MPL-2.0', 'ISC', 'CC0-1.0',
+  'Unlicense', 'EUPL-1.1', 'EUPL-1.2', 'AGPL-3.0-only', 'AGPL-3.0-or-later',
+]);
+
+async function loadFdroidIndex() {
+  const response = await fetch(FDROID_INDEX_URL, { headers: { 'User-Agent': 'MorrisonsModStore/1.0 (F-Droid catalogue importer)' }, signal: AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error(`F-Droid catalogue request failed (${response.status}).`);
+  const index = await response.json() as any;
+  if (!index || !Array.isArray(index.apps) || !index.packages || typeof index.packages !== 'object') {
+    throw new Error('F-Droid returned an unexpected catalogue format.');
+  }
+  return index;
+}
+
+function fdroidCategorySlug(categories: unknown, store: ReturnType<typeof getStore>) {
+  const values = Array.isArray(categories) ? categories.map(v => String(v).toLowerCase()) : [];
+  const preferred = values.some(v => /game/.test(v)) ? 'games'
+    : values.some(v => /multimedia|music|video|audio/.test(v)) ? 'entertainment'
+    : values.some(v => /internet|communication|social/.test(v)) ? 'social-media'
+    : values.some(v => /development|science|system|security/.test(v)) ? 'tools'
+    : values.some(v => /reading|education|writing|office/.test(v)) ? 'education'
+    : 'productivity';
+  return store.categories.find(c => c.slug === preferred) || store.categories.find(c => c.group === 'apps');
+}
+
+function fdroidLatestPackage(packages: any[]) {
+  return packages.filter(p => p && typeof p.apkName === 'string' && /^[a-zA-Z0-9._+-]+\.apk$/.test(p.apkName))
+    .sort((a, b) => Number(b.versionCode || 0) - Number(a.versionCode || 0))[0];
+}
+
+// Browse redistributable F-Droid catalogue entries. Nothing is downloaded or published by this route.
+app.get('/api/admin/auto-import/catalog', requireSuperAdmin, async (_req, res) => {
+  try {
+    const index = await loadFdroidIndex();
+    const store = getStore();
+    const apps = (index.apps as any[]).flatMap(meta => {
+      const license = String(meta.license || '').trim();
+      if (!FDROID_ALLOWED_LICENSES.has(license)) return [];
+      const versions = index.packages[String(meta.packageName || meta.package || '')] || index.packages[String(meta.packageName || '')] || [];
+      const latest = fdroidLatestPackage(versions);
+      if (!latest || Number(latest.size || 0) > 50 * 1024 * 1024) return [];
+      const packageName = String(meta.packageName || meta.package || '');
+      if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(packageName)) return [];
+      const category = fdroidCategorySlug(meta.categories, store);
+      return [{
+        packageName, name: String(meta.name || packageName).slice(0, 80),
+        summary: String(meta.summary || '').slice(0, 240),
+        description: String(meta.description || meta.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800),
+        developerName: String(meta.authorName || meta.authorEmail || 'F-Droid contributor').slice(0, 80),
+        license, version: String(latest.versionName || '1.0').slice(0, 24),
+        versionCode: Number(latest.versionCode || 1), size: Number(latest.size || 0),
+        apkName: latest.apkName, sha256: String(latest.hash || ''),
+        categorySlug: category?.slug || 'productivity',
+        alreadyImported: store.apps.some(a => a.packageName === packageName && a.version === String(latest.versionName || '1.0') && a.status !== 'removed'),
+      }];
+    }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 300);
+    res.json({ apps, source: 'F-Droid official repository', totalShown: apps.length });
+  } catch (error) {
+    res.status(502).json({ error: error instanceof Error ? error.message : 'Could not load F-Droid catalogue.' });
+  }
+});
+
+// Import selected F-Droid packages into private quarantine. Approval is always manual.
+app.post('/api/admin/auto-import/import', requireSuperAdmin, async (req: AuthedRequest, res) => {
+  const packageNames = Array.isArray(req.body?.packageNames) ? req.body.packageNames.slice(0, 8).map(String) : [];
+  if (!packageNames.length) { res.status(400).json({ error: 'Select at least one app to import.' }); return; }
+  try {
+    const index = await loadFdroidIndex();
+    const store = getStore();
+    const created: string[] = [];
+    const rejected: Array<{ packageName: string; reason: string }> = [];
+    for (const packageName of packageNames) {
+      try {
+        if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(packageName)) throw new Error('Invalid package name.');
+        const meta = (index.apps as any[]).find(a => String(a.packageName || a.package || '') === packageName);
+        if (!meta || !FDROID_ALLOWED_LICENSES.has(String(meta.license || '').trim())) throw new Error('App is not listed with an approved open-source licence in the official F-Droid catalogue.');
+        const latest = fdroidLatestPackage(index.packages[packageName] || []);
+        if (!latest) throw new Error('No downloadable APK version was found.');
+        const version = String(latest.versionName || '1.0').slice(0, 24);
+        if (store.apps.some(a => a.packageName === packageName && a.version === version && a.status !== 'removed')) throw new Error('This app version is already in the store.');
+        const size = Number(latest.size || 0);
+        if (!size || size > 50 * 1024 * 1024) throw new Error('APK exceeds the current 50 MB import limit or has no valid size.');
+        const apkName = String(latest.apkName || '');
+        if (!/^[a-zA-Z0-9._+-]+\.apk$/.test(apkName)) throw new Error('Invalid repository APK filename.');
+        const apkResponse = await fetch('https://f-droid.org/repo/' + encodeURIComponent(apkName), { headers: { 'User-Agent': 'MorrisonsModStore/1.0' }, signal: AbortSignal.timeout(60000) });
+        if (!apkResponse.ok) throw new Error(`APK download failed (${apkResponse.status}).`);
+        const bytes = Buffer.from(await apkResponse.arrayBuffer());
+        if (bytes.length !== size) throw new Error('Downloaded APK size does not match the signed repository metadata.');
+        const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+        if (latest.hash && digest.toLowerCase() !== String(latest.hash).toLowerCase()) throw new Error('APK SHA-256 does not match F-Droid repository metadata.');
+        const scanReport = scanApkBuffer(bytes);
+        if (!scanReport.isValidZipContainer || !scanReport.hasManifestEntry || !scanReport.hasDexEntry) throw new Error('APK failed basic package structure checks.');
+        const category = fdroidCategorySlug(meta.categories, store);
+        if (!category) throw new Error('No suitable store category exists.');
+        const id = 'app-' + crypto.randomUUID();
+        const apkStoragePath = 'private/apks/' + id + '.apk';
+        await uploadStorageFile(apkStoragePath, bytes, 'application/vnd.android.package-archive');
+        const name = String(meta.name || packageName).slice(0, 80);
+        const description = String(meta.description || meta.summary || name).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800);
+        const now = new Date().toISOString();
+        store.apps.unshift({
+          id, name, packageName, developerName: String(meta.authorName || 'F-Droid contributor').slice(0, 80),
+          uploaderId: req.user!.id, uploaderUsername: req.user!.username, uploaderVerified: req.user!.isVerifiedDeveloper,
+          categorySlug: category.slug, categoryName: category.name, group: category.group,
+          version, versionCode: Math.max(1, Number(latest.versionCode || 1)), description,
+          iconUrl: '/icon.svg', screenshotUrls: [], apkSizeBytes: bytes.length, apkOriginalName: apkName,
+          sha256: digest, status: 'pending', isFeatured: false, downloadsCount: 0, ratingAverage: 0,
+          ratingCount: 0, minAndroid: 'See F-Droid compatibility details', ownershipDeclared: true,
+          scanReport, createdAt: now, updatedAt: now, apkStoragePath, apkStorageZone: 'private',
+        } as any);
+        created.push(id);
+      } catch (error) {
+        rejected.push({ packageName, reason: error instanceof Error ? error.message : 'Import failed.' });
+      }
+    }
+    if (created.length) saveStore(store);
+    res.status(created.length ? 201 : 422).json({ createdCount: created.length, rejectedCount: rejected.length, createdAppIds: created, rejected, statusMessage: 'Imported apps remain private and pending individual administrator approval.' });
+  } catch (error) {
+    res.status(502).json({ error: error instanceof Error ? error.message : 'F-Droid import failed.' });
+  }
+});
+
 // Administrator-only bulk APK importer. Files are quarantined and remain pending review.
 app.post(
   '/api/admin/bulk-import',
