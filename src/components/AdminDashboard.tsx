@@ -7,6 +7,7 @@ import {
   FolderPlus,
   RefreshCw,
   Shield,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -109,6 +110,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
       setError(err instanceof Error ? err.message : 'Bulk deletion failed.');
     } finally {
       setDeletingAllApps(false);
+    }
+  };
+
+  const handleGenerateArtwork = async (id: string) => {
+    try {
+      await api.generateAppArtwork(id);
+      flash('Fresh app branding generated successfully.');
+      await loadDashboard(false);
+      onCatalogMutated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Artwork generation failed.');
     }
   };
 
@@ -371,6 +383,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                         >
                           <Download size={13} />
                           <span>Inspect</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateArtwork(app.id)}
+                          className="px-3 py-2 rounded-lg bg-black border border-[#FFD700]/50 text-[#FFD700] text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles size={14} />
+                          <span>Generate Art</span>
                         </button>
                         {app.status !== 'approved' && (
                           <button
