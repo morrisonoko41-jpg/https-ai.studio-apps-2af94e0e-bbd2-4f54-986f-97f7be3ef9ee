@@ -765,6 +765,115 @@ app.post(
   },
 );
 
+// Administrator-only bulk APK importer. Files are quarantined and remain pending review.
+app.post(
+  '/api/admin/bulk-import',
+  requireSuperAdmin,
+  upload.array('apks', 8),
+  async (req: AuthedRequest, res) => {
+    const files = (req.files as Express.Multer.File[] | undefined) || [];
+    const created: string[] = [];
+    const rejected: Array<{ filename: string; reason: string }> = [];
+    try {
+      if (files.length === 0) {
+        res.status(400).json({ error: 'Attach one or more APK files using the apks field.' });
+        return;
+      }
+
+      let manifest: any;
+      try {
+        manifest = JSON.parse(String(req.body?.manifest || '[]'));
+      } catch {
+        res.status(400).json({ error: 'Manifest must be valid JSON.' });
+        return;
+      }
+      if (!Array.isArray(manifest) || manifest.length !== files.length) {
+        res.status(400).json({ error: 'Manifest must contain exactly one metadata entry per APK, in the same order.' });
+        return;
+      }
+
+      const store = getStore();
+      const seen = new Set<string>();
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const meta = manifest[i] || {};
+        const reject = (reason: string) => rejected.push({ filename: sanitizeFilename(file.originalname), reason });
+
+        if (!file.originalname.toLowerCase().endsWith('.apk')) { reject('Only .apk files are accepted.'); continue; }
+        const name = String(meta.name || '').trim().slice(0, 80);
+        const version = String(meta.version || '').trim().slice(0, 24);
+        const packageName = String(meta.packageName || '').trim().toLowerCase();
+        const developerName = String(meta.developerName || '').trim().slice(0, 80);
+        const categorySlug = String(meta.categorySlug || '').trim().toLowerCase();
+        const description = String(meta.description || '').trim().slice(0, 2500);
+        const minAndroid = String(meta.minAndroid || 'Android 9+').trim().slice(0, 30);
+        const ownershipDeclared = meta.ownershipDeclared === true;
+        const category = store.categories.find(c => c.slug === categorySlug);
+
+        if (!name || !version || !developerName || description.length < 10 ||
+            !/^[a-z0-9_]+(\.[a-z0-9_]+)+$/.test(packageName) || !category || !ownershipDeclared) {
+          reject('Required metadata is missing or invalid, category is unknown, or redistribution rights were not confirmed.');
+          continue;
+        }
+        const key = packageName + '@' + version;
+        if (seen.has(key) || store.apps.some(a => a.packageName === packageName && a.version === version && a.status !== 'removed')) {
+          reject('This package name and version already exists in the catalogue.');
+          continue;
+        }
+        seen.add(key);
+
+        const scanReport = scanApkBuffer(file.buffer);
+        if (!scanReport.isValidZipContainer || !scanReport.hasManifestEntry || !scanReport.hasDexEntry) {
+          reject('APK failed basic package structure checks.');
+          continue;
+        }
+
+        const appId = 'app-' + crypto.randomUUID();
+        const apkStoragePath = 'private/apks/' + appId + '.apk';
+        await uploadStorageFile(apkStoragePath, file.buffer, 'application/vnd.android.package-archive');
+
+        const now = new Date().toISOString();
+        const record = {
+          id: appId, name, packageName, developerName,
+          uploaderId: req.user!.id, uploaderUsername: req.user!.username,
+          uploaderVerified: req.user!.isVerifiedDeveloper,
+          categorySlug: category.slug, categoryName: category.name, group: category.group,
+          version, versionCode: Math.max(1, Number(String(meta.versionCode || '').replace(/[^0-9]/g, '')) || 1),
+          changelog: String(meta.changelog || '').trim().slice(0, 600) || undefined,
+          description, iconUrl: '/icon.svg', screenshotUrls: [],
+          apkSizeBytes: file.size, apkOriginalName: sanitizeFilename(file.originalname),
+          sha256: scanReport.sha256, status: 'pending' as const, isFeatured: false,
+          downloadsCount: 0, ratingAverage: 0, ratingCount: 0, minAndroid,
+          ownershipDeclared: true, scanReport, createdAt: now, updatedAt: now,
+          apkStoragePath, apkStorageZone: 'private' as const,
+        };
+        store.apps.unshift(record);
+        addNotification(
+          req.user!.id, 'security', 'Bulk import awaiting review',
+          name + ' v' + version + ' was quarantined privately pending admin review.', appId,
+        );
+        created.push(appId);
+      }
+
+      if (created.length) saveStore(store);
+      res.status(created.length ? 201 : 422).json({
+        statusMessage: 'Imported APKs are quarantined pending individual admin review.',
+        createdCount: created.length,
+        rejectedCount: rejected.length,
+        createdAppIds: created,
+        rejected,
+      });
+    } catch (error) {
+      console.error('Bulk APK import failed:', error);
+      res.status(500).json({
+        error: 'Bulk import stopped. Some earlier files may already be quarantined; check the admin submissions list before retrying.',
+        createdAppIds: created,
+        rejected,
+      });
+    }
+  },
+);
+
 // Push a new version of an existing app owned by the uploader (triggers update notifications after approval)
 app.post('/api/apps/:id/reviews', requireAuth, (req: AuthedRequest, res) => {
   const store = getStore();
