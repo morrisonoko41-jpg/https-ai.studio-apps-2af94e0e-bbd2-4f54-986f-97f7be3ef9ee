@@ -193,6 +193,8 @@ export const api = {
   },
 
   // Admin (MORRISON)
+  getAutoImportCatalog: () => request<{ apps: Array<{ packageName: string; name: string; summary: string; description: string; developerName: string; license: string; version: string; versionCode: number; size: number; categorySlug: string; alreadyImported: boolean }> }>('/api/admin/auto-import/catalog'),
+  importAutoApps: (packageNames: string[]) => request<{ createdCount: number; rejectedCount: number; rejected: Array<{ packageName: string; reason: string }> }>('/api/admin/auto-import/import', { method: 'POST', body: JSON.stringify({ packageNames }) }),
   bulkImportApks: (files: File[], metadata: unknown[]) => {
     const fd = new FormData();
     files.forEach((file) => fd.append('apks', file));
