@@ -1,4 +1,17 @@
 import React from 'react';
+
+function displayAppTitle(name: string, packageName?: string): string {
+  const value = String(name || '').trim();
+  if (!/^[a-zA-Z_$][a-zA-Z0-9_$]*(\\.[a-zA-Z_$][a-zA-Z0-9_$]*)+$/.test(value)) return value;
+  const last = (packageName || value).split('.').pop() || value;
+  const known: Record<string, string> = {
+    textlauncher: 'Text Launcher', adfree: 'Ad-Free', filemanager: 'File Manager',
+    fileexplorer: 'File Explorer', adblock: 'Ad Block', musicplayer: 'Music Player',
+    videoplayer: 'Video Player', webbrowser: 'Web Browser', passwordmanager: 'Password Manager'
+  };
+  return known[last.toLowerCase()] || last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ')
+    .replace(/\\b\\w/g, c => c.toUpperCase()).slice(0, 42);
+}
 import { Download, Star, Heart } from 'lucide-react';
 import type { AppRecord } from '../../shared/types.ts';
 import { formatBytes, formatCount } from '../lib/format.ts';
@@ -46,7 +59,7 @@ export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid
         <div className="w-14 h-14 rounded-2xl overflow-hidden bg-black border border-[#262626] shrink-0">
           <SafeImage
             src={app.iconUrl}
-            alt={app.name}
+            alt={displayAppTitle(app.name, app.packageName)}
             className="w-full h-full object-cover"
             cropSquircle={app.iconUrl.includes('nightfall') || app.iconUrl.includes('vault_launcher')}
           />
@@ -54,7 +67,7 @@ export const AppCard: React.FC<AppCardProps> = ({ app, onSelect, variant = 'grid
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <h3 className="text-[15px] font-semibold text-white truncate">{app.name}</h3>
+            <h3 className="text-[15px] font-semibold text-white truncate">{displayAppTitle(app.name, app.packageName)}</h3>
             {app.uploaderVerified && <VerifiedBadge size={14} />}
           </div>
           <p className="text-[13px] text-[#A0A0A0] truncate mt-0.5">{app.developerName}</p>
