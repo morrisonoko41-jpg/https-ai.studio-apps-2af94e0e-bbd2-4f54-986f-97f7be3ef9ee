@@ -254,6 +254,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ appName, sourceUrl }),
     }),
+  generateAppArtwork: (appId: string) => request<{ app: AppRecord; message: string }>(`/api/admin/apps/${encodeURIComponent(appId)}/generate-artwork`, { method: 'POST' }),
   approveApp: (appId: string) =>
     request<{ app: AppRecord }>(`/api/admin/apps/${encodeURIComponent(appId)}/approve`, { method: 'POST' }),
   rejectApp: (appId: string, reason: string) =>
