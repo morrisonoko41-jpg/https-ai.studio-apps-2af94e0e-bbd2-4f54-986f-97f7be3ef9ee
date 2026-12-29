@@ -79,7 +79,7 @@ app.get('/uploads/media/:filename', async (req, res) => {
   try {
     const filename = req.params.filename;
 
-    if (!/^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i.test(filename)) {
+    if (!/^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|svg)$/i.test(filename)) {
       res.status(400).send('Invalid image filename.');
       return;
     }
@@ -88,7 +88,8 @@ app.get('/uploads/media/:filename', async (req, res) => {
     const ext = filename.split('.').pop()?.toLowerCase();
 
     const contentType = ext === 'png' ? 'image/png'
-      : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      : ext === 'webp' ? 'image/webp'
+      : ext === 'svg' ? 'image/svg+xml' : 'image/jpeg';
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
