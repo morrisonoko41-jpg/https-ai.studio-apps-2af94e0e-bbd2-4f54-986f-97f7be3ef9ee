@@ -71,22 +71,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [newCatGroup, setNewCatGroup] = useState<'games' | 'apps'>('apps');
   const [newCatDesc, setNewCatDesc] = useState('');
 
-  const loadDashboard = useCallback(async (showLoading = true) => {
+  const loadDashboard = useCallback(async (showLoading = true, section: 'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots' | 'bulk' | 'auto' = tab) => {
     if (showLoading) setLoading(true);
     setError('');
     try {
-      const res = await api.getAdminDashboard();
+      const res = await api.getAdminDashboard(section);
       setStats(res.stats);
-      setApps(res.apps);
-      setUsers(res.users);
-      setCategories(res.categories);
-      setReports(res.reports);
+      if (res.apps) setApps(res.apps);
+      if (res.users) setUsers(res.users);
+      if (res.categories) setCategories(res.categories);
+      if (res.reports) setReports(res.reports);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
       if (showLoading) setLoading(false);
     }
-  }, []);
+  }, [tab]);
 
   useEffect(() => {
     loadDashboard();
@@ -279,7 +279,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={loadDashboard}
+            onClick={() => loadDashboard(true, tab)}
             aria-label="Refresh dashboard"
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#151515] hover:bg-[#222222] text-white cursor-pointer"
           >
