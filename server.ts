@@ -45,6 +45,7 @@ app.disable('x-powered-by');
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   const allowedOrigins = [
+    'https://morrisons-mod-store.vercel.app',
     'https://localhost',
     'capacitor://localhost',
     'http://localhost',
