@@ -1309,7 +1309,11 @@ app.delete('/api/admin/apps', requireSuperAdmin, (_req, res) => {
   res.json({ message: 'All app listings and related records deleted.', deletedCounts });
 });
 
-app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
+app.get('/api/admin/dashboard', requireSuperAdmin, (req, res) => {
+  const requestedSection = String(req.query.section || 'apps');
+  const section = ['apps', 'users', 'reports', 'categories', 'stats', 'ai', 'bots', 'bulk', 'auto'].includes(requestedSection)
+    ? requestedSection
+    : 'apps';
   const store = getStore();
   const catTotals = new Map<string, { categoryName: string; downloads: number; count: number }>();
   for (const cat of store.categories) {
@@ -1346,12 +1350,14 @@ app.get('/api/admin/dashboard', requireSuperAdmin, (_req, res) => {
       })),
   };
 
+  // Return only the active section's records; sending every user, report and app
+  // on every dashboard visit makes the admin console progressively slower.
   res.json({
     stats,
-    apps: store.apps.map(toPublicApp),
-    users: store.users.filter((u) => u.role !== 'super_admin').map(toPublicUser),
-    categories: store.categories,
-    reports: store.reports,
+    ...(section === 'apps' ? { apps: store.apps.map(toPublicApp) } : {}),
+    ...(['users', 'bots'].includes(section) ? { users: store.users.filter((u) => u.role !== 'super_admin').map(toPublicUser) } : {}),
+    ...(section === 'categories' ? { categories: store.categories } : {}),
+    ...(section === 'reports' ? { reports: store.reports } : {}),
   });
 });
 
