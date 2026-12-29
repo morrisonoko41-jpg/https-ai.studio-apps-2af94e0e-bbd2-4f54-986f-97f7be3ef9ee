@@ -417,6 +417,18 @@ export default function App() {
                       ? 'Every download is completely free with SHA-256 checksum verification, static APK checks, and manual moderator review.'
                       : 'Browse approved, free APK packages with integrity checksums and community ratings.'}
                   </p>
+                  {activeTab === 'home' && !currentUser && (
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => switchTab('profile')}
+                        className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#FFD700] px-5 text-sm font-bold text-black transition-colors hover:bg-[#f0c800]"
+                      >
+                        Sign In / Create Account
+                      </button>
+                      <span className="text-xs text-[#888]">Create a free account to upload apps, review, and save favourites.</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Search Bar */}
@@ -764,7 +776,7 @@ export default function App() {
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-[#1c1c1c] pb-safe"
       >
-        <div className="grid grid-cols-5 items-center h-[58px]">
+        <div className="grid grid-cols-6 items-center h-[58px]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
