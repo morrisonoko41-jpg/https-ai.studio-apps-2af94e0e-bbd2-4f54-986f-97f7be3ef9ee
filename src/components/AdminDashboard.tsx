@@ -56,8 +56,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [newCatGroup, setNewCatGroup] = useState<'games' | 'apps'>('apps');
   const [newCatDesc, setNewCatDesc] = useState('');
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
+  const loadDashboard = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
     try {
       const res = await api.getAdminDashboard();
@@ -69,7 +69,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, []);
 
@@ -92,7 +92,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
       const result = await api.bulkImportApks(bulkFiles, metadata);
       flash(`Imported ${result.createdCount} APK(s) to pending review. ${result.rejectedCount} rejected.`);
       setBulkFiles([]); setBulkManifest('');
-      await loadDashboard(); onCatalogMutated();
+      await loadDashboard(false); onCatalogMutated();
     } catch (err) { setError(err instanceof Error ? err.message : 'Bulk import failed.'); }
     finally { setBulkBusy(false); }
   };
@@ -103,7 +103,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
     try {
       const result = await api.deleteAllApps();
       flash(`Deleted ${result.deletedCounts.apps} apps and their related records.`);
-      await loadDashboard();
+      await loadDashboard(false);
       onCatalogMutated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Bulk deletion failed.');
@@ -116,7 +116,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
     try {
       await api.approveApp(id);
       flash('Application approved and published for free download.');
-      await loadDashboard();
+      await loadDashboard(false);
       onCatalogMutated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Approval failed.');
@@ -188,7 +188,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
     try {
       await api.suspendUser(u.id, !u.isSuspended);
       flash(u.isSuspended ? 'Account unsuspended.' : 'Account suspended.');
-      await loadDashboard();
+      await loadDashboard(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed.');
     }
@@ -223,7 +223,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
     try {
       await api.updateReport(reportId, status);
       flash(`Report marked ${status}.`);
-      await loadDashboard();
+      await loadDashboard(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Report update failed.');
     }
