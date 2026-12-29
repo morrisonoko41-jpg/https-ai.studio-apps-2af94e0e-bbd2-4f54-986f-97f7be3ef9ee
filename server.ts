@@ -801,6 +801,27 @@ function fdroidLatestPackage(packages: any[]) {
     .sort((a, b) => Number(b.versionCode || 0) - Number(a.versionCode || 0))[0];
 }
 
+function cleanImportedAppName(rawName: unknown, packageName: string): string {
+  const raw = String(rawName || '').trim().replace(/\\s+/g, ' ');
+  const packageLike = /^[a-zA-Z_$][a-zA-Z0-9_$]*(\\.[a-zA-Z_$][a-zA-Z0-9_$]*)+$/.test(raw);
+  let candidate = raw;
+  if (!candidate || packageLike || candidate.toLowerCase() === packageName.toLowerCase()) {
+    candidate = packageName.split('.').pop() || packageName;
+  }
+  candidate = candidate.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const knownWords: Record<string, string> = {
+    textlauncher: 'Text Launcher', filemanager: 'File Manager', fileexplorer: 'File Explorer',
+    adfree: 'Ad-Free', adblock: 'Ad Block', webbrowser: 'Web Browser', musicplayer: 'Music Player',
+    videoplayer: 'Video Player', passwordmanager: 'Password Manager', openvpn: 'OpenVPN'
+  };
+  const compact = candidate.toLowerCase().replace(/\\s+/g, '');
+  if (knownWords[compact]) return knownWords[compact];
+  return candidate.split(' ').map(word => {
+    if (/^(fdroid|vpn|wifi|sms|gps|usb|pdf|ai|3d)$/i.test(word)) return word.toUpperCase();
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }).join(' ').slice(0, 48);
+}
+
 function escapeSvgText(value: string): string {
   return value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[ch]!));
 }
@@ -914,7 +935,7 @@ app.post('/api/admin/auto-import/import', requireSuperAdmin, async (req: AuthedR
         const id = 'app-' + crypto.randomUUID();
         const apkStoragePath = 'private/apks/' + id + '.apk';
         await uploadStorageFile(apkStoragePath, bytes, 'application/vnd.android.package-archive');
-        const name = String(meta.name || packageName).slice(0, 80);
+        const name = cleanImportedAppName(meta.name, packageName);
         const summary = String(meta.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
         const description = String(meta.description || meta.summary || name).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800);
         const artwork = await createAutoImportArtwork(packageName, name, summary, category.name);
