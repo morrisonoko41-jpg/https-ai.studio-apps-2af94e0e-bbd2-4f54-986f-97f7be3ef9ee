@@ -800,6 +800,29 @@ function fdroidLatestPackage(packages: any[]) {
     .sort((a, b) => Number(b.versionCode || 0) - Number(a.versionCode || 0))[0];
 }
 
+function escapeSvgText(value: string): string {
+  return value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[ch]!));
+}
+
+async function createAutoImportArtwork(packageName: string, appName: string, summary: string, categoryName: string) {
+  const digest = crypto.createHash('sha256').update(packageName).digest('hex');
+  const hue = parseInt(digest.slice(0, 6), 16) % 360;
+  const initials = appName.trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase() || 'A';
+  const safeName = escapeSvgText(appName.slice(0, 42));
+  const safeSummary = escapeSvgText(summary.slice(0, 110));
+  const safeCategory = escapeSvgText(categoryName.slice(0, 30));
+  const base = 'auto-' + digest.slice(0, 24);
+  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${hue},78%,56%)"/><stop offset="1" stop-color="hsl(${(hue + 48) % 360},76%,28%)"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#111"/><rect x="20" y="20" width="472" height="472" rx="100" fill="url(#g)"/><circle cx="386" cy="120" r="72" fill="#fff" opacity=".12"/><text x="256" y="300" text-anchor="middle" font-family="Arial,sans-serif" font-size="150" font-weight="800" fill="#fff">${escapeSvgText(initials)}</text></svg>`;
+  const previewSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101018"/><stop offset="1" stop-color="hsl(${hue},48%,20%)"/></linearGradient><linearGradient id="card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${hue},76%,55%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360},70%,30%)"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><text x="72" y="112" font-family="Arial,sans-serif" font-size="34" fill="#ffd84d" font-weight="700">MORRISON'S MOD STORE</text><rect x="72" y="260" width="936" height="960" rx="54" fill="#171720" stroke="#ffffff" stroke-opacity=".12" stroke-width="3"/><rect x="360" y="390" width="360" height="360" rx="86" fill="url(#card)"/><text x="540" y="625" text-anchor="middle" font-family="Arial,sans-serif" font-size="150" font-weight="800" fill="#fff">${escapeSvgText(initials)}</text><text x="540" y="865" text-anchor="middle" font-family="Arial,sans-serif" font-size="58" font-weight="700" fill="#fff">${safeName}</text><text x="540" y="940" text-anchor="middle" font-family="Arial,sans-serif" font-size="34" fill="#c9c9d4">${safeCategory}</text><text x="540" y="1040" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" fill="#dedee8">${safeSummary}</text><rect x="72" y="1310" width="936" height="220" rx="40" fill="#ffd84d"/><text x="540" y="1400" text-anchor="middle" font-family="Arial,sans-serif" font-size="42" font-weight="800" fill="#111">PREVIEW ARTWORK</text><text x="540" y="1465" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" fill="#222">Promotional concept — not an in-app screenshot</text><text x="72" y="1810" font-family="Arial,sans-serif" font-size="26" fill="#aaa">Package: ${escapeSvgText(packageName.slice(0, 70))}</text></svg>`;
+  const iconPath = `media/${base}-icon.svg`;
+  const previewPath = `media/${base}-preview.svg`;
+  await Promise.all([
+    uploadStorageFile(iconPath, Buffer.from(iconSvg), 'image/svg+xml'),
+    uploadStorageFile(previewPath, Buffer.from(previewSvg), 'image/svg+xml'),
+  ]);
+  return { iconUrl: `/uploads/${iconPath}`, previewUrl: `/uploads/${previewPath}` };
+}
+
 // Browse redistributable F-Droid catalogue entries. Nothing is downloaded or published by this route.
 app.get('/api/admin/auto-import/catalog', requireSuperAdmin, async (_req, res) => {
   try {
@@ -868,14 +891,16 @@ app.post('/api/admin/auto-import/import', requireSuperAdmin, async (req: AuthedR
         const apkStoragePath = 'private/apks/' + id + '.apk';
         await uploadStorageFile(apkStoragePath, bytes, 'application/vnd.android.package-archive');
         const name = String(meta.name || packageName).slice(0, 80);
+        const summary = String(meta.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
         const description = String(meta.description || meta.summary || name).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1800);
+        const artwork = await createAutoImportArtwork(packageName, name, summary, category.name);
         const now = new Date().toISOString();
         store.apps.unshift({
           id, name, packageName, developerName: String(meta.authorName || 'F-Droid contributor').slice(0, 80),
           uploaderId: req.user!.id, uploaderUsername: req.user!.username, uploaderVerified: req.user!.isVerifiedDeveloper,
           categorySlug: category.slug, categoryName: category.name, group: category.group,
           version, versionCode: Math.max(1, Number(latest.versionCode || 1)), description,
-          iconUrl: '/icon.svg', screenshotUrls: [], apkSizeBytes: bytes.length, apkOriginalName: apkName,
+          iconUrl: artwork.iconUrl, screenshotUrls: [artwork.previewUrl], apkSizeBytes: bytes.length, apkOriginalName: apkName,
           sha256: digest, status: 'pending', isFeatured: false, downloadsCount: 0, ratingAverage: 0,
           ratingCount: 0, minAndroid: 'See F-Droid compatibility details', ownershipDeclared: true,
           scanReport, createdAt: now, updatedAt: now, apkStoragePath, apkStorageZone: 'private',
