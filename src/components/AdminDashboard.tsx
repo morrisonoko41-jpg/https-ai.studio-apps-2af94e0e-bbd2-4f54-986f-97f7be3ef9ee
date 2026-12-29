@@ -22,7 +22,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatalogMutated }) => {
-  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots'>('apps');
+  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots' | 'bulk'>('apps');
   const [aiRequest, setAiRequest] = useState('');
   const [aiSource, setAiSource] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -37,6 +37,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deletingAllApps, setDeletingAllApps] = useState(false);
+  const [bulkFiles, setBulkFiles] = useState<File[]>([]);
+  const [bulkManifest, setBulkManifest] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -72,6 +75,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const flash = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(''), 3000);
+  };
+
+  const handleBulkImport = async () => {
+    if (!bulkFiles.length) { setError('Choose at least one APK file.'); return; }
+    let metadata: unknown;
+    try { metadata = JSON.parse(bulkManifest); } catch { setError('Manifest must be valid JSON.'); return; }
+    if (!Array.isArray(metadata) || metadata.length !== bulkFiles.length) { setError('Add exactly one metadata object per APK, in the same order.'); return; }
+    setBulkBusy(true); setError('');
+    try {
+      const result = await api.bulkImportApks(bulkFiles, metadata);
+      flash(`Imported ${result.createdCount} APK(s) to pending review. ${result.rejectedCount} rejected.`);
+      setBulkFiles([]); setBulkManifest('');
+      await loadDashboard(); onCatalogMutated();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Bulk import failed.'); }
+    finally { setBulkBusy(false); }
   };
 
   const handleDeleteAllApps = async () => {
@@ -257,6 +275,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
             ['categories', `Categories (${categories.length})`],
             ['stats', 'Statistics'],
             ['ai', '✨ AI Importer'],
+            ['bulk', 'Bulk APK Import'],
   ['bots', `🤖 Bots (${users.filter(u => u.isAutomatedPublisher).length})`],
           ] as const).map(([key, label]) => (
             <button
@@ -666,6 +685,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                   </div>
                 )}
               </div>
+            </div>
+          ) : tab === 'bulk' ? (
+            <div className="max-w-3xl mx-auto space-y-5">
+              <section className="p-5 rounded-2xl bg-[#151515] border border-[#FFD700]/30 space-y-2">
+                <h2 className="text-xl font-bold text-[#FFD700]">Bulk APK Import</h2>
+                <p className="text-sm text-[#A0A0A0]">Select up to 8 APK files. Add one metadata object for each file in the same order. Files are quarantined for security review and are NOT published automatically.</p>
+                <p className="text-xs text-yellow-300">Only import apps you own or have permission to redistribute.</p>
+              </section>
+              <section className="p-5 rounded-2xl bg-[#151515] border border-[#262626] space-y-4">
+                <label className="block text-sm font-semibold text-white">APK files (maximum 8, 50 MB each)</label>
+                <input type="file" accept=".apk,application/vnd.android.package-archive" multiple
+                  onChange={(e) => setBulkFiles(Array.from(e.target.files || []).slice(0, 8))}
+                  className="block w-full text-sm text-white file:mr-3 file:rounded-lg file:border-0 file:bg-[#FFD700] file:px-4 file:py-2 file:font-semibold file:text-black" />
+                {bulkFiles.length > 0 && <div className="text-xs text-[#A0A0A0] space-y-1">{bulkFiles.map((f, i) => <p key={i}>{i + 1}. {f.name} · {(f.size / 1048576).toFixed(1)} MB</p>)}</div>}
+                <label className="block text-sm font-semibold text-white">Metadata JSON (same order as selected APKs)</label>
+                <textarea value={bulkManifest} onChange={(e) => setBulkManifest(e.target.value)} rows={14}
+                  placeholder={'[\n  {\n    "name": "Example App",\n    "version": "1.0.0",\n    "packageName": "org.example.app",\n    "developerName": "Example Developer",\n    "categorySlug": "utilities",\n    "description": "A useful application for Android users.",\n    "ownershipDeclared": true\n  }\n]'}
+                  className="w-full rounded-xl bg-black border border-[#262626] p-3 text-xs font-mono text-white focus:border-[#FFD700] focus:outline-none" />
+                <p className="text-xs text-[#888]">Required: name, version, packageName, developerName, categorySlug, description (at least 10 characters), ownershipDeclared: true. Optional: minAndroid, versionCode, changelog.</p>
+                <button type="button" onClick={handleBulkImport} disabled={bulkBusy || bulkFiles.length === 0}
+                  className="w-full rounded-xl bg-[#FFD700] px-5 py-3 text-sm font-bold text-black disabled:opacity-40">
+                  {bulkBusy ? 'UPLOADING & SCANNING…' : 'UPLOAD APKs FOR REVIEW'}
+                </button>
+              </section>
             </div>
           ) : tab === 'bots' ? (
             <div className="space-y-5">
