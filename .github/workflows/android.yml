@@ -6,10 +6,13 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -17,62 +20,43 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
+          cache: npm
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
-      - name: Install dependencies
-        run: npm install
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Build web app
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build web app and server bundle
         run: npm run build
 
-      - name: Sync Android
+      - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Prepare signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      - name: Build debug APK
+        working-directory: android
         run: |
-          echo "Checking GitHub secret..."
-          echo "Secret characters: ${#KEYSTORE_BASE64}"
-
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "ERROR: GitHub secret is empty"
-            exit 1
-          fi
-
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/release-key.jks
-
-          echo "Decoded keystore size:"
-          wc -c < android/app/release-key.jks
-
-          test -s android/app/release-key.jks
-
-      - name: Verify signing key
-        env:
-          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: |
-          keytool -list -keystore android/app/release-key.jks -storetype JKS -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
-
-      - name: Build signed release APK
-        env:
-          RELEASE_KEYSTORE_FILE: release-key.jks
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Morrisons-Mod-Store-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: Morrisons-Mod-Store-debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
