@@ -22,7 +22,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatalogMutated }) => {
-  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots' | 'bulk'>('apps');
+  const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots' | 'bulk' | 'auto'>('apps');
   const [aiRequest, setAiRequest] = useState('');
   const [aiSource, setAiSource] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -40,6 +40,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
   const [bulkFiles, setBulkFiles] = useState<File[]>([]);
   const [bulkManifest, setBulkManifest] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [autoApps, setAutoApps] = useState<Awaited<ReturnType<typeof api.getAutoImportCatalog>>['apps']>([]);
+  const [autoSelected, setAutoSelected] = useState<string[]>([]);
+  const [autoSearch, setAutoSearch] = useState('');
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoLoaded, setAutoLoaded] = useState(false);
 
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -276,6 +281,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
             ['stats', 'Statistics'],
             ['ai', '✨ AI Importer'],
             ['bulk', 'Bulk APK Import'],
+            ['auto', 'Auto App Importer'],
   ['bots', `🤖 Bots (${users.filter(u => u.isAutomatedPublisher).length})`],
           ] as const).map(([key, label]) => (
             <button
@@ -709,6 +715,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                   {bulkBusy ? 'UPLOADING & SCANNING…' : 'UPLOAD APKs FOR REVIEW'}
                 </button>
               </section>
+            </div>
+          ) : tab === 'auto' ? (
+            <div className="max-w-4xl mx-auto space-y-4">
+              <section className="p-5 rounded-2xl bg-[#151515] border border-[#FFD700]/30 space-y-2">
+                <h2 className="text-xl font-bold text-[#FFD700]">Auto App Importer</h2>
+                <p className="text-sm text-[#A0A0A0]">Discover apps from the official F-Droid catalogue. Select up to 8 to download into private quarantine. Every app still requires your individual approval before publication.</p>
+                <p className="text-xs text-yellow-300">Only catalogue entries with recognized open-source licences are shown. Downloads are checked against repository SHA-256 metadata and basic APK structure. This is not a full malware scan.</p>
+                <button type="button" disabled={autoBusy} onClick={async () => { setAutoBusy(true); setError(''); try { const r = await api.getAutoImportCatalog(); setAutoApps(r.apps); setAutoLoaded(true); setAutoSelected([]); flash('F-Droid catalogue refreshed.'); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load app catalogue.'); } finally { setAutoBusy(false); } }} className="rounded-xl bg-[#FFD700] px-4 py-2.5 text-sm font-bold text-black disabled:opacity-50">{autoBusy ? 'LOADING…' : autoLoaded ? 'REFRESH CATALOGUE' : 'DISCOVER APPS'}</button>
+              </section>
+              {autoLoaded && (
+                <section className="p-4 rounded-2xl bg-[#151515] border border-[#262626] space-y-3">
+                  <input value={autoSearch} onChange={e => setAutoSearch(e.target.value)} placeholder="Search apps or package names…" className="w-full rounded-xl bg-black border border-[#262626] px-3 py-3 text-sm text-white" />
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#A0A0A0]"><span>{autoApps.filter(a => (a.name + ' ' + a.packageName).toLowerCase().includes(autoSearch.toLowerCase())).length} apps shown</span><span>{autoSelected.length}/8 selected</span></div>
+                  <div className="space-y-2 max-h-[48vh] overflow-y-auto">
+                    {autoApps.filter(a => (a.name + ' ' + a.packageName).toLowerCase().includes(autoSearch.toLowerCase())).map(a => (
+                      <label key={a.packageName} className="flex items-start gap-3 rounded-xl border border-[#292929] bg-black p-3">
+                        <input type="checkbox" className="mt-1 accent-yellow-400" disabled={a.alreadyImported || (!autoSelected.includes(a.packageName) && autoSelected.length >= 8)} checked={autoSelected.includes(a.packageName)} onChange={e => setAutoSelected(old => e.target.checked ? [...old, a.packageName] : old.filter(x => x !== a.packageName))} />
+                        <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-white">{a.name} {a.alreadyImported && <span className="text-xs text-green-400">Already imported</span>}</span><span className="block text-xs text-[#A0A0A0] break-all">{a.packageName} · v{a.version} · {(a.size / 1048576).toFixed(1)} MB</span><span className="block text-xs text-[#A0A0A0] mt-1">{a.summary || a.description}</span><span className="block text-[11px] text-[#777] mt-1">Licence: {a.license} · {a.categorySlug}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  <button type="button" disabled={autoBusy || autoSelected.length === 0} onClick={async () => { setAutoBusy(true); setError(''); try { const r = await api.importAutoApps(autoSelected); flash(`Imported ${r.createdCount}; ${r.rejectedCount} rejected. Imported apps are pending review.`); if (r.rejected.length) setError(r.rejected.map(x => x.packageName + ': ' + x.reason).join(' | ')); setAutoSelected([]); await loadDashboard(); onCatalogMutated(); } catch (e) { setError(e instanceof Error ? e.message : 'Automatic import failed.'); } finally { setAutoBusy(false); } }} className="w-full rounded-xl bg-[#FFD700] px-5 py-3 text-sm font-bold text-black disabled:opacity-40">{autoBusy ? 'DOWNLOADING & CHECKING…' : `IMPORT SELECTED APPS (${autoSelected.length})`}</button>
+                </section>
+              )}
             </div>
           ) : tab === 'bots' ? (
             <div className="space-y-5">
