@@ -164,6 +164,9 @@ export const api = {
     const match = disp.match(/filename="([^"]+)"/);
     const filename = (match ? match[1] : `${fallbackName}.apk`).replace(/[^a-zA-Z0-9._-]/g, '_');
     const blob = await res.blob();
+    if (!blob.size) {
+      throw new Error('The server returned an empty APK file. Please try again later.');
+    }
 
     if (Capacitor.isNativePlatform()) {
       const reader = new FileReader();
@@ -182,7 +185,8 @@ export const api = {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      // Keep the object URL alive long enough for mobile browsers to finish saving it.
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     }
 
     return { sha256, sizeBytes: blob.size };
