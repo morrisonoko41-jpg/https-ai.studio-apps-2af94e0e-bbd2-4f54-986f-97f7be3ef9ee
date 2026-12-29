@@ -22,6 +22,20 @@ interface AdminDashboardProps {
   onCatalogMutated: () => void;
 }
 
+function shortAppDisplayName(name: string, packageName?: string): string {
+  const value = String(name || '').trim();
+  const looksLikePackage = /^[a-zA-Z_$][a-zA-Z0-9_$]*(\\.[a-zA-Z_$][a-zA-Z0-9_$]*)+$/.test(value);
+  if (!looksLikePackage) return value;
+  const last = (packageName || value).split('.').pop() || value;
+  const known: Record<string, string> = {
+    textlauncher: 'Text Launcher', adfree: 'Ad-Free', filemanager: 'File Manager',
+    fileexplorer: 'File Explorer', adblock: 'Ad Block', musicplayer: 'Music Player',
+    videoplayer: 'Video Player', webbrowser: 'Web Browser', passwordmanager: 'Password Manager'
+  };
+  return known[last.toLowerCase()] || last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ')
+    .replace(/\\b\\w/g, letter => letter.toUpperCase()).slice(0, 48);
+}
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatalogMutated }) => {
   const [tab, setTab] = useState<'apps' | 'users' | 'reports' | 'categories' | 'stats' | 'ai' | 'bots' | 'bulk' | 'auto'>('apps');
   const [aiRequest, setAiRequest] = useState('');
@@ -345,11 +359,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onCatal
                     <div className="flex flex-col md:flex-row md:items-center gap-4">
                       <div className="flex items-center gap-3.5 min-w-0 flex-1">
                         <div className="w-14 h-14 rounded-xl overflow-hidden bg-black border border-[#262626] shrink-0">
-                          <SafeImage src={app.iconUrl} alt={app.name} className="w-full h-full object-cover" cropSquircle />
+                          <SafeImage src={app.iconUrl} alt={shortAppDisplayName(app.name, app.packageName)} className="w-full h-full object-cover" cropSquircle />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm font-semibold text-white truncate">{app.name}</h3>
+                            <h3 className="text-sm font-semibold text-white truncate">{shortAppDisplayName(app.name, app.packageName)}</h3>
                             {app.uploaderVerified && <VerifiedBadge size={14} />}
                             <span
                               className={`text-[11px] font-semibold ${
