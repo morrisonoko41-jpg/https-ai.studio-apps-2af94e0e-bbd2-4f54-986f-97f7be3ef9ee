@@ -822,12 +822,30 @@ async function createAutoImportArtwork(packageName: string, appName: string, sum
     : /productivity|file|storage/.test(category) ? '<path d="M145 105h150l76 76v218H145z" fill="none" stroke="#fff" stroke-width="20"/><path d="M295 105v82h76M190 255h136m-136 52h136" stroke="#fff" stroke-width="18" stroke-linecap="round"/>'
     : '<circle cx="256" cy="256" r="132" fill="none" stroke="#fff" stroke-width="20"/><path d="M256 158v196m-98-98h196m-167-69 138 138m0-138L187 325" stroke="#fff" stroke-width="17" stroke-linecap="round"/>';
   const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(' + hue + ',88%,62%)"/><stop offset="1" stop-color="hsl(' + hue2 + ',82%,34%)"/></linearGradient><radialGradient id="shine"><stop stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="512" height="512" rx="116" fill="#101018"/><rect x="18" y="18" width="476" height="476" rx="104" fill="url(#g)"/><circle cx="120" cy="92" r="180" fill="url(#shine)"/><circle cx="414" cy="405" r="116" fill="#fff" opacity=".07"/>' + symbol + '<path d="M58 430h396" stroke="#fff" stroke-opacity=".16" stroke-width="3"/></svg>';
-  const previewSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#090b14"/><stop offset="1" stop-color="hsl(' + hue + ',50%,19%)"/></linearGradient><linearGradient id="accent"><stop stop-color="hsl(' + hue + ',88%,62%)"/><stop offset="1" stop-color="hsl(' + hue2 + ',82%,40%)"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><text x="72" y="105" fill="#ffd84d" font-family="Arial" font-size="32" font-weight="700">MORRISON MOD STORE / FEATURED</text><rect x="64" y="210" width="952" height="1180" rx="58" fill="#151824" stroke="#fff" stroke-opacity=".12" stroke-width="3"/><rect x="320" y="330" width="440" height="440" rx="105" fill="url(#accent)"/>' + symbol + '<text x="540" y="880" text-anchor="middle" fill="#fff" font-family="Arial" font-size="64" font-weight="800">' + safeName + '</text><text x="540" y="958" text-anchor="middle" fill="#cbd0df" font-family="Arial" font-size="34">' + safeCategory + '</text><text x="540" y="1060" text-anchor="middle" fill="#e6e8f0" font-family="Arial" font-size="30">' + safeSummary + '</text><rect x="190" y="1170" width="700" height="104" rx="52" fill="#ffd84d"/><text x="540" y="1237" text-anchor="middle" fill="#101018" font-family="Arial" font-size="36" font-weight="800">DISCOVER THE EXPERIENCE</text><text x="540" y="1490" text-anchor="middle" fill="#aeb4c5" font-family="Arial" font-size="28">AI-designed promotional concept</text><text x="540" y="1540" text-anchor="middle" fill="#aeb4c5" font-family="Arial" font-size="24">Not a capture of the running application</text></svg>';
+  const previewSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#090b14"/><stop offset="1" stop-color="hsl(' + hue + ',50%,19%)"/></linearGradient><linearGradient id="accent"><stop stop-color="hsl(' + hue + ',88%,62%)"/><stop offset="1" stop-color="hsl(' + hue2 + ',82%,40%)"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><text x="72" y="105" fill="#ffd84d" font-family="Arial" font-size="32" font-weight="700">MORRISON MOD STORE / FEATURED</text><rect x="64" y="210" width="952" height="1180" rx="58" fill="#151824" stroke="#fff" stroke-opacity=".12" stroke-width="3"/><rect x="320" y="330" width="440" height="440" rx="105" fill="url(#accent)"/><g transform="translate(284 330) scale(.86)">' + symbol + '</g><text x="540" y="880" text-anchor="middle" fill="#fff" font-family="Arial" font-size="64" font-weight="800">' + safeName + '</text><text x="540" y="958" text-anchor="middle" fill="#cbd0df" font-family="Arial" font-size="34">' + safeCategory + '</text><text x="540" y="1060" text-anchor="middle" fill="#e6e8f0" font-family="Arial" font-size="30">' + safeSummary + '</text><rect x="190" y="1170" width="700" height="104" rx="52" fill="#ffd84d"/><text x="540" y="1237" text-anchor="middle" fill="#101018" font-family="Arial" font-size="36" font-weight="800">DISCOVER THE EXPERIENCE</text><text x="540" y="1490" text-anchor="middle" fill="#aeb4c5" font-family="Arial" font-size="28">AI-designed promotional concept</text><text x="540" y="1540" text-anchor="middle" fill="#aeb4c5" font-family="Arial" font-size="24">Not a capture of the running application</text></svg>';
   const iconPath = 'media/' + base + '-icon.svg';
   const previewPath = 'media/' + base + '-preview.svg';
   await Promise.all([uploadStorageFile(iconPath, Buffer.from(iconSvg), 'image/svg+xml'), uploadStorageFile(previewPath, Buffer.from(previewSvg), 'image/svg+xml')]);
   return { iconUrl: '/uploads/' + iconPath, previewUrls: ['/uploads/' + previewPath] };
 }
+
+// Rebuild branding for an already-imported app without changing its APK or review status.
+app.post('/api/admin/apps/:id/generate-artwork', requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const store = getStore();
+    const item = store.apps.find(a => a.id === req.params.id);
+    if (!item) { res.status(404).json({ error: 'Application not found.' }); return; }
+    const summary = String(item.description || '').slice(0, 240);
+    const artwork = await createAutoImportArtwork(item.packageName, item.name, summary, item.categoryName);
+    item.iconUrl = artwork.iconUrl;
+    item.screenshotUrls = artwork.previewUrls;
+    item.updatedAt = new Date().toISOString();
+    saveStore(store);
+    res.json({ app: toPublicApp(item), message: 'New app branding generated.' });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Could not generate app artwork.' });
+  }
+});
 
 // Browse redistributable F-Droid catalogue entries. Nothing is downloaded or published by this route.
 app.get('/api/admin/auto-import/catalog', requireSuperAdmin, async (_req, res) => {
