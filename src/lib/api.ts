@@ -212,14 +212,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ passcode }),
     }),
-  getAdminDashboard: (section: string = 'apps') =>
+  getAdminDashboard: () =>
     request<{
       stats: AdminStats;
-      apps?: AppRecord[];
-      users?: PublicUser[];
-      categories?: AppCategory[];
-      reports?: ReportRecord[];
-    }>(`/api/admin/dashboard?section=${encodeURIComponent(section)}`),
+      apps: AppRecord[];
+      users: PublicUser[];
+      categories: AppCategory[];
+      reports: ReportRecord[];
+    }>('/api/admin/dashboard'),
     deleteAllApps: () => request<{
       message: string;
       deletedCounts: { apps: number; reviews: number; downloads: number; reports: number };
